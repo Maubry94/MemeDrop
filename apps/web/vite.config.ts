@@ -13,6 +13,12 @@ export default defineConfig({
   build: {
     outDir: path.join(projectRoot, 'dist'),
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        index: path.join(projectRoot, 'index.html'),
+        tiktok: path.join(projectRoot, 'player/tiktok/index.html'),
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

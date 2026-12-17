@@ -2,7 +2,7 @@ import { SlashCommandBuilder } from 'discord.js'
 import { resolveYouTubeVideo } from '../../utils/youtube.js'
 import {
   createBaseDrop,
-  editDropReplyAndRemember,
+  broadcastDropAndReply,
   editErrorReply,
   getTargetUser,
   withTarget,
@@ -39,7 +39,8 @@ export const dropYouTubeCommand: MemeDropCommand = {
         .setRequired(false),
     ),
   isDropCommand: true,
-  execute: async (interaction, { broadcastDrop, getConnectedUsers, recentDrops }) => {
+  execute: async (interaction, context) => {
+    const { getConnectedUsers } = context
     const link = interaction.options.getString('lien', true)
     const caption = interaction.options.getString('legende')
     const isAnonymous = interaction.options.getBoolean('anonyme') ?? false
@@ -76,18 +77,6 @@ export const dropYouTubeCommand: MemeDropCommand = {
       youtubeClip: youtubeVideo.clip,
       ...createBaseDrop(interaction, caption, isAnonymous),
     }, targetUser)
-    const sentCount = broadcastDrop(drop)
-
-    console.log(
-      `Drop YouTube diffusé à ${sentCount} client(s): ${youtubeVideo.clip?.id ?? youtubeVideo.id}.`,
-    )
-    return editDropReplyAndRemember(
-      interaction,
-      drop,
-      sentCount,
-      targetUser,
-      'Drop YouTube envoyé',
-      recentDrops,
-    )
+    return broadcastDropAndReply(interaction, context, drop, targetUser, 'Drop YouTube envoyé')
   },
 }

@@ -14,7 +14,8 @@ export type MemeDropClient = {
   dropsEnabled: boolean
 }
 
-export type BroadcastDrop = (drop: Drop) => number
+// The count excludes the author's mirror; zero means no eligible recipients.
+export type BroadcastDrop = (drop: Drop) => number | 'queue-full'
 
 export type GetConnectedUsers = () => ConnectedUser[]
 

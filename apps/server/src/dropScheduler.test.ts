@@ -412,7 +412,8 @@ test('global and targeted queue limits remain bounded', () => {
   for (let index = 0; index < 100; index += 1) {
     assert.equal(harness.enqueueDrop(createDrop(`global-${index}`)), 1)
   }
-  assert.equal(harness.enqueueDrop(createDrop('global-overflow')), 0)
+  assert.equal(harness.enqueueDrop(createDrop('global-overflow')), 'queue-full')
+  assert.equal(harness.stopDropByOwner('global-overflow', 'owner'), false)
   for (let index = 0; index < 25; index += 1) {
     assert.equal(harness.enqueueDrop(createDrop(`targeted-${index}`, 'video/mp4', {
       targetUserId: 'alice',
@@ -420,7 +421,18 @@ test('global and targeted queue limits remain bounded', () => {
   }
   assert.equal(harness.enqueueDrop(createDrop('targeted-overflow', 'video/mp4', {
     targetUserId: 'alice',
+  })), 'queue-full')
+  assert.equal(harness.stopDropByOwner('targeted-overflow', 'owner'), false)
+
+  assert.equal(harness.enqueueDrop(createDrop('unavailable', 'video/mp4', {
+    targetUserId: 'bob',
   })), 0)
+  assert.equal(harness.stopDropByOwner('targeted-0', 'owner'), true)
+  assert.equal(harness.enqueueDrop(createDrop('targeted-retry', 'video/mp4', {
+    targetUserId: 'alice',
+  })), 1)
+  harness.completeDropForTarget(alice, 'active', 'ended')
+  assert.equal(harness.enqueueDrop(createDrop('global-retry')), 1)
 })
 
 test('failed sends and clears cannot block healthy recipients or break collective advancement', () => {

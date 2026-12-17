@@ -1,4 +1,5 @@
 import type { Drop, DropCompletionReason } from '@memedrop/protocol'
+import type { BroadcastDrop } from './types.js'
 
 const DEFAULT_IMAGE_SAFETY_TIMEOUT_MS = 60 * 1000
 // This absolute ceiling remains a last resort when no client reports a normal
@@ -231,7 +232,7 @@ export const createDropScheduler = <TTarget>({
     }
   }
 
-  const enqueueDrop = (drop: Drop) => {
+  const enqueueDrop: BroadcastDrop = (drop) => {
     const scope: DropScope = drop.targetUserId ? 'targeted' : 'global'
     const targetUserId = drop.targetUserId ?? null
     const maximumQueueLength =
@@ -245,7 +246,7 @@ export const createDropScheduler = <TTarget>({
           ? 'Drop refusé: queue globale pleine.'
           : `Drop refusé: queue ciblée pleine pour ${targetUserId}.`,
       )
-      return 0
+      return 'queue-full'
     }
 
     const targets = getDeliveryTargetsForDrop(drop)

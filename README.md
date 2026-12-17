@@ -4,9 +4,9 @@ MemeDrop est une application Windows reliée à Discord pour envoyer et recevoir
 
 ## Fonctionnalités
 
-- Drops d’images, de vidéos, de sons, de contenus YouTube (vidéos et clips) et TikTok.
+- Drops d’images, de vidéos, de sons, de contenus YouTube (vidéos et clips) et TikTok (vidéos et diaporamas automatiques).
 - Envoi global, ciblé vers une personne ou uniquement à soi-même.
-- Légendes, envoi anonyme et renvoi d’un drop récent.
+- Légendes, envoi anonyme et renvoi d’un drop récent avec `/redrop`, qui conserve la cible d’origine par défaut.
 - Files d’attente et arrêt d’un drop en cours.
 - Overlay personnalisable : écran, position, taille, volume et affichage de ses propres drops.
 - Connexion Discord, utilisateurs connectés, raccourcis globaux et icône Windows.
@@ -125,9 +125,13 @@ npm run dev:web
 
 Le site de développement utilise `http://localhost:5174` et transmet `/health.json` au serveur Docker.
 
+Pour tester `/droptt`, utilise de préférence une instance HTTPS publique. TikTok peut limiter les lectures depuis `localhost`.
+
 ## Déployer en production
 
 Configure `PUBLIC_BASE_URL` avec l’origine HTTPS publique exacte et ajoute son callback dans Discord. Expose ensuite le port `3010` du service web derrière un reverse proxy HTTPS ou un tunnel prenant en charge les WebSockets. Cloudflare Tunnel est une option, mais il n’est pas obligatoire.
+
+Le desktop charge le lecteur TikTok sur `/player/tiktok/` à la même adresse que le serveur configuré. Laisse Nginx gérer les en-têtes de cette page : ajouter `X-Frame-Options: DENY` sur tout le domaine bloquerait le lecteur dans l’overlay.
 
 Avec Compose :
 
@@ -177,6 +181,8 @@ getent group apps
 Le troisième champ est son GID, généralement `568`. Renseigne cette valeur dans `group_add` de `deploy/truenas/server.compose.yml`, puis accorde à ce groupe les droits nécessaires depuis l’interface TrueNAS. Tu peux utiliser un autre groupe en renseignant son GID à la place ; aucun accès global à `Everyone` n’est requis.
 
 Crée enfin les deux Custom Apps à partir de leurs fichiers Compose. Le site est publié sur le port `3010` de TrueNAS. Pour un accès public, place ce port derrière le reverse proxy HTTPS ou le tunnel de ton choix et conserve la même origine dans `PUBLIC_BASE_URL`.
+
+Pour mettre à jour le code, exécute `git pull --ff-only` à la racine du dépôt puis reconstruis les images des Custom Apps concernées. Pour le passage à la 4.0.7, reconstruis d’abord `memedrop-web` pour installer le lecteur TikTok, puis `memedrop-server` pour les commandes Discord, avant de publier le desktop.
 
 ## Diagnostiquer une commande Discord lente
 
@@ -239,3 +245,5 @@ mv -f "$TARGET"/latest.yml.tmp "$TARGET"/latest.yml
 ```
 
 Le remplacement final est atomique lorsqu’il reste sur le même dataset. Le serveur détecte ensuite la nouvelle version sans reconstruction ni redémarrage, et le site l’affiche à son prochain rafraîchissement d’état. Ce répertoire de déploiement est ignoré par Git.
+
+Vérifie la version dans `/updates/win-signed-v1/latest.yml` et `/health.json`. L’application installée vérifie les mises à jour au démarrage. Chaque utilisateur lance le téléchargement et l’installation depuis MemeDrop.

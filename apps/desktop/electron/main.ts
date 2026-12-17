@@ -17,6 +17,7 @@ import {
   normalizeOverlayDisplayPreferences,
 } from './core/configStore'
 import { createDesktopClient } from './client/desktopClient'
+import { getTikTokRelayOrigin } from './client/serverUrl'
 import {
   getControlWindowBounds as getSavedControlWindowBounds,
   getOverlayDisplays as getAvailableOverlayDisplays,
@@ -109,6 +110,7 @@ const overlayPreloadPath = path.join(__dirname, 'overlayPreload.mjs')
 const rendererServer = createRendererServer({
   rendererDist: RENDERER_DIST,
   devServerUrl: VITE_DEV_SERVER_URL,
+  getServerUrl: () => getServerConfig().serverUrl,
 })
 let configStore: ReturnType<typeof createConfigStore> | null = null
 const getConfigStore = () => {
@@ -661,7 +663,11 @@ if (hasInstanceLock) app.whenReady().then(async () => {
     getConnectedUsers: desktopClient.getConnectedUsers,
     getServerConfig,
     saveServerConfig: (config) => {
+      const previousOrigin = getTikTokRelayOrigin(getServerConfig().serverUrl)
       const savedConfig = saveServerConfig(config)
+      if (previousOrigin !== getTikTokRelayOrigin(savedConfig.serverUrl)) {
+        windows.reloadOverlay()
+      }
       desktopClient.startOrRestart()
       return savedConfig
     },

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { SlashCommandBuilder } from 'discord.js'
 import {
-  editDropReplyAndRemember,
+  broadcastDropAndReply,
   editErrorReply,
+  getSelfDropTarget,
   getTargetUser,
   withTarget,
 } from './shared.js'
@@ -22,7 +23,7 @@ export const redropCommand: MemeDropCommand = {
     .addStringOption((option) =>
       option
         .setName('cible')
-        .setDescription('Envoyer le drop uniquement à cette personne')
+        .setDescription('Changer la cible du drop (par défaut : destinataire d’origine)')
         .setRequired(false)
         .setAutocomplete(true),
     )
@@ -33,15 +34,13 @@ export const redropCommand: MemeDropCommand = {
         .setRequired(false),
     ),
   isDropCommand: true,
-  execute: async (interaction, { broadcastDrop, getConnectedUsers, recentDrops }) => {
+  execute: async (interaction, context) => {
+    const { getConnectedUsers, recentDrops } = context
     const recentDropId = interaction.options.getString('drop', true)
     const caption = interaction.options.getString('legende')
     const recentDrop = recentDrops.find(
       (entry) => entry.id === recentDropId && entry.ownerId === interaction.user.id,
     )
-    const hasTarget = Boolean(interaction.options.getString('cible'))
-    const targetUser = await getTargetUser(interaction, getConnectedUsers)
-
     if (!recentDrop) {
       await editErrorReply(
         interaction,
@@ -51,7 +50,14 @@ export const redropCommand: MemeDropCommand = {
       return false
     }
 
-    if (hasTarget && !targetUser) {
+    const requestedTargetId = interaction.options.getString('cible')
+    const targetId = requestedTargetId ?? recentDrop.drop.targetUserId
+    // Only an inherited /dropme target can bypass the usual self-target restriction.
+    const targetUser = requestedTargetId === null && targetId === interaction.user.id
+      ? await getSelfDropTarget(interaction, getConnectedUsers)
+      : await getTargetUser(interaction, getConnectedUsers, targetId)
+
+    if (targetId != null && !targetUser) {
       await editErrorReply(
         interaction,
         'Cible indisponible',
@@ -67,17 +73,7 @@ export const redropCommand: MemeDropCommand = {
       ownerId: interaction.user.id,
       createdAt: new Date().toISOString(),
     }, targetUser)
-    const sentCount = broadcastDrop(drop)
-
-    console.log(`Redrop diffusé à ${sentCount} client(s): ${recentDrop.drop.id}.`)
-    return editDropReplyAndRemember(
-      interaction,
-      drop,
-      sentCount,
-      targetUser,
-      'Drop renvoyé',
-      recentDrops,
-    )
+    return broadcastDropAndReply(interaction, context, drop, targetUser, 'Drop renvoyé')
   },
   autocomplete: async (interaction, { recentDrops }) => {
     const focusedOption = interaction.options.getFocused(true)

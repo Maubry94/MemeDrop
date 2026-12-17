@@ -2,10 +2,11 @@ import type { BrowserWindow } from 'electron'
 import { createReadStream, statSync } from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { getTikTokRelayOrigin } from '../client/serverUrl.ts'
 
 export type RendererView = 'overlay' | 'control'
 
-const rendererContentSecurityPolicy = [
+const rendererContentSecurityPolicy = (relayOrigin: string | null = null) => [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
@@ -13,8 +14,8 @@ const rendererContentSecurityPolicy = [
   "media-src 'self' blob: https: http:",
   "font-src 'self' data:",
   "connect-src 'self'",
-  'frame-src https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com',
-  'child-src https://www.youtube.com https://www.youtube-nocookie.com https://www.tiktok.com',
+  'frame-src https://www.youtube.com https://www.youtube-nocookie.com' +
+    (relayOrigin ? ` ${relayOrigin}/player/tiktok/` : ''),
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -23,7 +24,7 @@ const rendererContentSecurityPolicy = [
 ].join('; ')
 
 const rendererSecurityHeaders = {
-  'content-security-policy': rendererContentSecurityPolicy,
+  'content-security-policy': rendererContentSecurityPolicy(),
   'cross-origin-opener-policy': 'same-origin',
   'permissions-policy': [
     'camera=()',
@@ -75,12 +76,15 @@ const isPathInside = (filePath: string, rootPath: string) => {
 export const createRendererServer = ({
   rendererDist,
   devServerUrl,
+  getServerUrl,
 }: {
   rendererDist: string
   devServerUrl?: string
+  getServerUrl: () => string
 }) => {
   let rendererServer: http.Server | null = null
   let rendererServerUrl: string | null = null
+  let relayOrigin: string | null = null
 
   const start = () =>
     new Promise<string>((resolve, reject) => {
@@ -121,6 +125,9 @@ export const createRendererServer = ({
 
           response.writeHead(200, {
             ...rendererSecurityHeaders,
+            ...(requestUrl.searchParams.get('view') === 'overlay' && {
+              'content-security-policy': rendererContentSecurityPolicy(relayOrigin),
+            }),
             'content-type': getContentType(filePath),
           })
           createReadStream(filePath).pipe(response)
@@ -144,20 +151,19 @@ export const createRendererServer = ({
       })
     })
 
-  const loadView = (window: BrowserWindow, view: RendererView) => {
-    if (devServerUrl) {
-      const url = new URL(devServerUrl)
-      url.searchParams.set('view', view)
-      window.loadURL(url.toString())
-      return
-    }
-
-    if (!rendererServerUrl) {
+  const loadView = (window: Pick<BrowserWindow, 'loadURL'>, view: RendererView) => {
+    const rendererUrl = devServerUrl || rendererServerUrl
+    if (!rendererUrl) {
       throw new Error('Le serveur renderer MemeDrop n’est pas démarré.')
     }
 
-    const url = new URL(rendererServerUrl)
+    const url = new URL(rendererUrl)
     url.searchParams.set('view', view)
+    if (view === 'overlay') {
+      const origin = getTikTokRelayOrigin(getServerUrl())
+      relayOrigin = origin === url.origin ? null : origin
+      if (relayOrigin) url.searchParams.set('tiktokOrigin', relayOrigin)
+    }
     window.loadURL(url.toString())
   }
 

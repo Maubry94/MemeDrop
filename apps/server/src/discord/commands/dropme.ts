@@ -2,7 +2,7 @@ import { SlashCommandBuilder } from 'discord.js'
 import { isSupportedAttachment } from '../../utils/attachments.js'
 import {
   createBaseDrop,
-  editDropReplyAndRemember,
+  broadcastDropAndReply,
   editErrorReply,
   getSelfDropTarget,
   withTarget,
@@ -32,7 +32,8 @@ export const dropMeCommand: MemeDropCommand = {
         .setRequired(false),
     ),
   isDropCommand: true,
-  execute: async (interaction, { broadcastDrop, getConnectedUsers, recentDrops }) => {
+  execute: async (interaction, context) => {
+    const { getConnectedUsers } = context
     const attachment = interaction.options.getAttachment('fichier')
     const caption = interaction.options.getString('legende')
     const isAnonymous = interaction.options.getBoolean('anonyme') ?? false
@@ -75,20 +76,6 @@ export const dropMeCommand: MemeDropCommand = {
       },
       targetUser,
     )
-    const sentCount = broadcastDrop(drop)
-
-    console.log(
-      `Drop fichier personnel diffusé à ${sentCount} client(s): ${
-        attachment.name ?? attachment.id
-      }.`,
-    )
-    return editDropReplyAndRemember(
-      interaction,
-      drop,
-      sentCount,
-      targetUser,
-      'Drop personnel envoyé',
-      recentDrops,
-    )
+    return broadcastDropAndReply(interaction, context, drop, targetUser, 'Drop personnel envoyé')
   },
 }

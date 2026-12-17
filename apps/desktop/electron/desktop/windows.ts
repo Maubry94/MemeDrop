@@ -294,6 +294,12 @@ export const createMemeDropWindows = ({
     }
   }
 
+  const reloadOverlay = () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      renderer.loadView(overlayWindow, 'overlay')
+    }
+  }
+
   const createOverlayWindow = () => {
     configureRendererSession()
 
@@ -352,7 +358,7 @@ export const createMemeDropWindows = ({
       stopOverlayKeepAlive()
     })
 
-    renderer.loadView(overlayWindow, 'overlay')
+    reloadOverlay()
   }
 
   const createControlWindow = () => {
@@ -529,6 +535,7 @@ export const createMemeDropWindows = ({
   return {
     prepareRendererSession,
     createWindows,
+    reloadOverlay,
     showControlWindow,
     ensureControlWindowVisible,
     keepOverlayAboveFullscreen,

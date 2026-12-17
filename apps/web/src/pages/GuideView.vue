@@ -25,8 +25,8 @@ const commandGroups = [
       { name: '/drop', description: 'Envoie une image, une vidéo ou un son à tout le monde, ou à une cible.' },
       { name: '/dropme', description: 'Envoie un fichier uniquement sur ton propre overlay, idéal pour tester.' },
       { name: '/dropyt', description: 'Diffuse une vidéo ou un clip YouTube à partir de son lien public.' },
-      { name: '/droptt', description: 'Diffuse une vidéo TikTok à partir du lien complet de la vidéo.' },
-      { name: '/redrop', description: 'Renvoie l’un de tes drops récents, avec une nouvelle cible ou légende si besoin.' },
+      { name: '/droptt', description: 'Diffuse une vidéo ou un diaporama photo TikTok à partir du lien public complet.' },
+      { name: '/redrop', description: 'Renvoie l’un de tes drops récents. Sans nouvelle cible, le drop garde sa cible d’origine. Tu peux aussi modifier la légende.' },
     ],
   },
   {
@@ -56,7 +56,7 @@ const troubleshooting = [
   },
   {
     title: 'Le média ne s’affiche pas',
-    answer: 'Essaie un fichier image, vidéo ou audio courant. Pour YouTube, utilise le lien public complet de la vidéo ou du clip ; pour TikTok, celui de la vidéo.',
+    answer: 'Essaie un fichier image, vidéo ou audio courant. Pour YouTube, utilise le lien public complet de la vidéo ou du clip. Pour TikTok, copie le lien complet de la publication (/video/ ou /photo/).',
   },
   {
     title: 'Le serveur semble indisponible',

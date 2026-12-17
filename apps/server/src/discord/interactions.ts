@@ -129,9 +129,9 @@ export const createInteractionHandler =
     cooldowns,
     recentDrops,
     broadcastDrop: (drop) => {
-      const recipients = broadcastDrop(drop)
-      logDropEnqueued(drop.id, recipients)
-      return recipients
+      const result = broadcastDrop(drop)
+      logDropEnqueued(drop.id, result === 'queue-full' ? 0 : result)
+      return result
     },
     getConnectedUsers,
     stopDropByOwner,

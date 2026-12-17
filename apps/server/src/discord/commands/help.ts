@@ -32,8 +32,8 @@ export const helpCommand: MemeDropCommand = {
               '`/drop` - fichier vers tout le monde ou une cible',
               '`/dropme` - fichier uniquement pour toi',
               '`/dropyt` - vidéo YouTube',
-              '`/droptt` - vidéo TikTok',
-              '`/redrop` - renvoyer un drop récent',
+              '`/droptt` - vidéo ou diaporama photo TikTok',
+              '`/redrop` - renvoyer un drop récent en gardant la cible d’origine par défaut',
             ].join('\n'),
         },
         {

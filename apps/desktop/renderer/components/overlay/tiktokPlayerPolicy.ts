@@ -1,4 +1,19 @@
-export const TIKTOK_AUTOPLAY_VALUE = '1' as const
+// Native slides advance about every 4 s. TikTok keeps the last image on screen
+// without reporting the slide count, and the audio can continue independently.
+export const TIKTOK_LAST_SLIDE_TIMEOUT_MS = 6_000
+
+export const getTikTokEmbedUrl = (origin: string | null, id?: string | null) =>
+  origin && id && /^\d{10,30}$/.test(id) ? `${origin}/player/tiktok/#${id}` : ''
+
+export const isTikTokPhotoPost = (url: string, id?: string | null) => {
+  if (!id || !URL.canParse(url)) return false
+  return /^\/@[^/]+\/photo\/(\d+)\/?$/.exec(new URL(url).pathname)?.[1] === id
+}
+
+export const isTikTokRateLimit = (code: number | null) => code === 2005 || code === 429
+export const canRetryTikTokError = (code: number | null) =>
+  code !== 1001 && !isTikTokRateLimit(code)
+
 export const TIKTOK_START_COMMANDS = ['mute', 'play'] as const
 export const TIKTOK_VOLUME_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const
 
@@ -47,11 +62,11 @@ export const getTikTokImageProgressAction = ({
     return 'ignored'
   }
 
-  if (previousIndex === null || currentIndex === previousIndex) {
+  if (currentIndex === previousIndex) {
     return 'ignored'
   }
 
-  if (playbackStarted && currentIndex < previousIndex) {
+  if (playbackStarted && previousIndex !== null && currentIndex < previousIndex) {
     return 'ended'
   }
 

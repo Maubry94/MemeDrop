@@ -9,7 +9,7 @@ import {
 } from 'discord.js'
 import type { ConnectedUser, Drop } from '@memedrop/protocol'
 import type { GetConnectedUsers } from '../../types.js'
-import type { RecentDrop } from './types.js'
+import type { DiscordCommandContext, RecentDrop } from './types.js'
 import { measureDiscordPhase } from '../diagnostics.js'
 
 const RECENT_DROP_LIMIT = 25
@@ -208,9 +208,8 @@ export const resolveConnectedUserName = async (
 export const getTargetUser = async (
   interaction: ChatInputCommandInteraction,
   getConnectedUsers: GetConnectedUsers,
+  targetUserId = interaction.options.getString('cible'),
 ): Promise<DropTarget | null> => {
-  const targetUserId = interaction.options.getString('cible')
-
   if (!targetUserId) {
     return null
   }
@@ -253,18 +252,6 @@ export const withTarget = (drop: Drop, targetUser: DropTarget | null): Drop => (
   targetUserName: targetUser?.name ?? null,
 })
 
-const createSentMessage = (sentCount: number, targetUser: DropTarget | null): string => {
-  if (!sentCount && targetUser) {
-    return `Aucun client MemeDrop connecté pour ${targetUser.name}.`
-  }
-
-  if (!sentCount) {
-    return 'Aucun client MemeDrop connecté.'
-  }
-
-  return targetUser ? `Drop envoyé à ${targetUser.name} !` : 'Drop envoyé !'
-}
-
 const createDropSentEmbed = (
   drop: Drop,
   sentCount: number,
@@ -273,7 +260,7 @@ const createDropSentEmbed = (
 ) => {
   const embed = createInfoEmbed({
     title,
-    description: 'Le drop a été ajouté à la queue MemeDrop.',
+    description: 'Le drop a été ajouté à la file d’attente MemeDrop.',
     color: 0x34d399,
   }).addFields(
     {
@@ -305,42 +292,42 @@ const createDropSentEmbed = (
   return embed
 }
 
-const editDropReply = async (
+export const broadcastDropAndReply = async (
   interaction: ChatInputCommandInteraction,
+  { broadcastDrop, recentDrops }: DiscordCommandContext,
   drop: Drop,
-  sentCount: number,
   targetUser: DropTarget | null,
-  fallbackMessage: string,
+  title: string,
 ) => {
+  const sentCount = broadcastDrop(drop)
+  if (sentCount === 'queue-full') {
+    await editErrorReply(
+      interaction,
+      'File d’attente pleine',
+      targetUser
+        ? `La file de ${targetUser.name} est pleine. Réessaie quand un drop se termine.`
+        : 'La file globale est pleine. Réessaie quand un drop se termine.',
+    )
+    return false
+  }
+
   if (!sentCount) {
     await editErrorReply(
       interaction,
       targetUser ? 'Cible indisponible' : 'Aucun destinataire',
-      createSentMessage(sentCount, targetUser),
+      targetUser
+        ? `Aucun client MemeDrop connecté pour ${targetUser.name}.`
+        : 'Aucun client MemeDrop connecté avec les drops activés.',
     )
-    return
+    return false
   }
 
+  addRecentDrop(recentDrops, drop)
   await measureDiscordPhase('reply', () => interaction.editReply({
-    embeds: [createDropSentEmbed(drop, sentCount, targetUser, fallbackMessage)],
+    embeds: [createDropSentEmbed(drop, sentCount, targetUser, title)],
     components: createStopButtonComponents(drop.id),
   }))
-}
-
-export const editDropReplyAndRemember = async (
-  interaction: ChatInputCommandInteraction,
-  drop: Drop,
-  sentCount: number,
-  targetUser: DropTarget | null,
-  fallbackMessage: string,
-  recentDrops: RecentDrop[],
-) => {
-  if (sentCount) {
-    addRecentDrop(recentDrops, drop)
-  }
-
-  await editDropReply(interaction, drop, sentCount, targetUser, fallbackMessage)
-  return sentCount > 0
+  return true
 }
 
 export const getCooldownRemainingSeconds = (

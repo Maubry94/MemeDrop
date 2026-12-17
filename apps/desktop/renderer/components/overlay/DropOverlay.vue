@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import type { MediaKind } from '../../../shared/media'
 import type { Drop, DropCompletionReason } from '../../../shared/types'
@@ -29,11 +29,29 @@ const forwardAdvance = (dropId: string, reason: DropCompletionReason) =>
   emit('advance', dropId, reason)
 
 const isActiveDropReady = ref(false)
+const tiktokNotice = ref('')
+let noticeTimer: number | undefined
+
+const clearNotice = () => {
+  window.clearTimeout(noticeTimer)
+  tiktokNotice.value = ''
+}
+
+onBeforeUnmount(clearNotice)
 
 const normalizedDropSize = computed(() => Math.min(Math.max(props.size, 40), 130) / 100)
 
 const isCurrentDropId = (dropId: string) =>
   props.hasDrop && props.activeDrop?.id === dropId
+
+const showTikTokError = (dropId: string, rateLimited: boolean) => {
+  if (!isCurrentDropId(dropId)) return
+  clearNotice()
+  tiktokNotice.value = rateLimited
+    ? 'TikTok limite les lectures. Réessaie plus tard.'
+    : 'Ce TikTok est indisponible.'
+  noticeTimer = window.setTimeout(clearNotice, 3_000)
+}
 
 const handleDropLoading = (dropId: string) => {
   if (isCurrentDropId(dropId)) {
@@ -50,6 +68,7 @@ const handleDropReady = (dropId: string) => {
 watch(
   () => [props.activeDrop?.id, props.activeKind, props.hasDrop] as const,
   () => {
+    if (props.hasDrop && props.activeDrop) clearNotice()
     isActiveDropReady.value = false
   },
   { immediate: true, flush: 'sync' },
@@ -167,6 +186,7 @@ const isNativeMediaKind = (
         />
         <TikTokDrop
           v-else-if="activeKind === 'tiktok'"
+          @unavailable="showTikTokError"
           :drop="activeDrop"
           :volume="volume"
           :frame-style="mediaFrameStyle"
@@ -191,6 +211,12 @@ const isNativeMediaKind = (
         />
       </div>
     </div>
+    <p
+      v-else-if="tiktokNotice"
+      class="max-w-[90vw] rounded-xl border border-overlay-border bg-slate-950/95 px-4 py-3 text-sm text-slate-100"
+    >
+      {{ tiktokNotice }}
+    </p>
   </div>
 </template>
 

@@ -66,7 +66,8 @@ const getVideoIdFromUrl = (url: URL): string | null => {
     return thirdPart ?? null
   }
 
-  return null
+  // Keep the resolved /photo/ URL intact so the desktop can recognize a slideshow.
+  return /^\/@[^/]+\/photo\/(\d+)\/?$/.exec(url.pathname)?.[1] ?? null
 }
 
 export const getTikTokVideoId = (value: string): string | null => {

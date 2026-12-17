@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import type { Interaction } from 'discord.js'
-import type { Drop } from '@memedrop/protocol'
+import type { EmbedBuilder, Interaction } from 'discord.js'
+import type { ConnectedUser } from '@memedrop/protocol'
+import type { BroadcastDrop } from '../types.js'
 import { createInteractionHandler } from './interactions.js'
 
 const interactionId = '1552835617849614506'
 const attachmentId = '1552824485491773440'
+const ownerId = '1552835617849614508'
 const privateToken = 'private-interaction-token'
 
 const unknownInteractionError = () => Object.assign(
@@ -23,6 +25,8 @@ const createFixture = (
   context: TestContext,
   options: {
     diagnosticsEnabled?: boolean
+    dropCooldownSeconds?: number
+    broadcastDrop?: BroadcastDrop
     acknowledge?: () => Promise<void>
     reply?: () => Promise<void>
   } = {},
@@ -30,21 +34,24 @@ const createFixture = (
   const output: unknown[][] = []
   context.mock.method(console, 'log', (...args: unknown[]) => { output.push(args) })
   context.mock.method(console, 'error', (...args: unknown[]) => { output.push(args) })
-  const broadcastDrop = context.mock.fn((_drop: Drop) => 3)
+  const users: ConnectedUser[] = []
+  const broadcastDrop = context.mock.fn<BroadcastDrop>(options.broadcastDrop ?? (() => 3))
   const deferred = { value: false }
   const acknowledge = context.mock.fn(async () => {
     await options.acknowledge?.()
     deferred.value = true
   })
-  const reply = context.mock.fn(async () => { await options.reply?.() })
-  const interaction = {
+  const reply = context.mock.fn(async (_payload: { embeds: EmbedBuilder[]; components?: unknown[] }) => {
+    await options.reply?.()
+  })
+  const interaction = (commandName: string, strings: Record<string, string>) => ({
     id: interactionId,
-    commandName: 'drop',
+    commandName,
     createdTimestamp: Date.now() - 100,
     channelId: '1552835617849614507',
     get deferred() { return deferred.value },
     user: {
-      id: '1552835617849614508',
+      id: ownerId,
       tag: 'test-user',
       username: 'test-user',
       displayAvatarURL: () => 'https://example.invalid/avatar.png',
@@ -57,7 +64,7 @@ const createFixture = (
         size: 1_024,
         url: `https://cdn.discordapp.com/attachments/1552835617849614507/${attachmentId}/video.mp4`,
       }),
-      getString: () => null,
+      getString: (name: string) => strings[name] ?? null,
       getBoolean: () => false,
     },
     isButton: () => false,
@@ -65,20 +72,36 @@ const createFixture = (
     isChatInputCommand: () => true,
     deferReply: acknowledge,
     editReply: reply,
-  } as unknown as Interaction
+  })
   const handle = createInteractionHandler({
     getLatestAppVersion: () => '4.0.6',
     allowedRoleIds: [],
     allowedChannelIds: [],
-    dropCooldownSeconds: 0,
+    dropCooldownSeconds: options.dropCooldownSeconds ?? 0,
     broadcastDrop,
-    getConnectedUsers: () => [],
+    getConnectedUsers: () => users,
     stopDropByOwner: () => false,
     ...(options.diagnosticsEnabled === undefined
       ? {} : { diagnosticsEnabled: options.diagnosticsEnabled }),
   })
   return {
-    run: () => handle(interaction),
+    users,
+    run: (name = 'drop', strings: Record<string, string> = {}) =>
+      handle(interaction(name, strings) as unknown as Interaction),
+    latestReply: () => reply.mock.calls.at(-1)?.arguments[0].embeds[0]?.toJSON(),
+    recentDropIds: async () => {
+      const ids: string[] = []
+      await handle({
+        ...interaction('redrop', {}),
+        isAutocomplete: () => true,
+        isChatInputCommand: () => false,
+        options: { getFocused: () => ({ name: 'drop', value: '' }) },
+        respond: async (choices: { value: string }[]) => {
+          ids.push(...choices.map(choice => choice.value))
+        },
+      } as unknown as Interaction)
+      return ids
+    },
     broadcastDrop,
     acknowledge,
     reply,
@@ -194,4 +217,96 @@ test('drop diagnostics are disabled by default without affecting normal delivery
   assert.equal(fixture.broadcastDrop.mock.callCount(), 1)
   assert.equal(fixture.reply.mock.callCount(), 1)
   assert.deepEqual(fixture.entries(), [])
+})
+
+const connectedUser = (id: string, name: string): ConnectedUser => ({
+  id, name, avatarUrl: null, connections: 1, dropsEnabled: true,
+  appVersion: null, appVersions: [], latestAppVersion: '4.0.7', updateAvailable: false,
+})
+
+test('/redrop preserves the original recipient, fails closed when paused and allows explicit retargeting', async context => {
+  const fixture = createFixture(context)
+  const alice = connectedUser('alice', 'Alice')
+  fixture.users.push(alice, connectedUser('bob', 'Bob'))
+  await fixture.run('drop', { cible: alice.id, legende: 'Original' })
+  const [drop] = await fixture.recentDropIds()
+  assert.ok(drop)
+
+  alice.name = 'Alicia'
+  await fixture.run('redrop', { drop, legende: 'Nouvelle légende' })
+  const replay = fixture.broadcastDrop.mock.calls[1]?.arguments[0]
+  assert.equal(replay?.targetUserId, alice.id)
+  assert.equal(replay?.targetUserName, alice.name)
+  assert.equal(replay?.caption, 'Nouvelle légende')
+  assert.notEqual(replay?.id, attachmentId)
+
+  alice.dropsEnabled = false
+  await fixture.run('redrop', { drop })
+  assert.equal(fixture.broadcastDrop.mock.callCount(), 2)
+  assert.equal(fixture.latestReply()?.title, 'Cible indisponible')
+  await fixture.run('redrop', { drop, cible: 'bob' })
+  assert.equal(fixture.broadcastDrop.mock.calls[2]?.arguments[0].targetUserId, 'bob')
+})
+
+test('/redrop of a /dropme stays private, including after disconnection', async context => {
+  const fixture = createFixture(context)
+  fixture.users.push(connectedUser('alice', 'Alice'), connectedUser(ownerId, 'Owner'))
+  await fixture.run('dropme')
+  const [drop] = await fixture.recentDropIds()
+  assert.ok(drop)
+  await fixture.run('redrop', { drop })
+  assert.equal(fixture.broadcastDrop.mock.calls[1]?.arguments[0].targetUserId, ownerId)
+
+  fixture.users.pop()
+  await fixture.run('redrop', { drop })
+  assert.equal(fixture.broadcastDrop.mock.callCount(), 2)
+  assert.equal(fixture.latestReply()?.title, 'Cible indisponible')
+})
+
+test('/droptt and its global /redrop preserve the slideshow path and existing TikTok format', async context => {
+  const fixture = createFixture(context)
+  const lien = 'https://www.tiktok.com/@creator/photo/1234567890123456789'
+  await fixture.run('droptt', { lien })
+  const [drop] = await fixture.recentDropIds()
+  assert.ok(drop)
+  await fixture.run('redrop', { drop })
+  assert.equal(fixture.broadcastDrop.mock.callCount(), 2)
+  for (const { arguments: [sent] } of fixture.broadcastDrop.mock.calls) {
+    assert.equal(sent.targetUserId, null)
+    assert.equal(sent.contentType, 'video/tiktok')
+    assert.equal(sent.tiktokVideoId, '1234567890123456789')
+    assert.equal(sent.url, lien)
+  }
+})
+
+for (const targeted of [false, true]) {
+  test(`a full ${targeted ? 'targeted' : 'global'} queue allows retry without cooldown or history`, async context => {
+    let full = true
+    const fixture = createFixture(context, {
+      diagnosticsEnabled: true,
+      dropCooldownSeconds: 60,
+      broadcastDrop: () => full ? 'queue-full' : 2,
+    })
+    fixture.users.push(connectedUser('alice', 'Alice'))
+    const send = () => fixture.run('drop', targeted ? { cible: 'alice' } : {})
+    await send()
+    assert.equal(fixture.latestReply()?.title, 'File d’attente pleine')
+    assert.match(fixture.latestReply()?.description ?? '', targeted ? /Alice/ : /globale/)
+    assert.equal(fixture.reply.mock.calls[0]?.arguments[0].components, undefined)
+    assert.equal(fixture.entries().find(entry => entry.event === 'drop-rejected')?.recipients, 0)
+    assert.deepEqual(await fixture.recentDropIds(), [])
+
+    full = false
+    await send()
+    assert.equal(fixture.broadcastDrop.mock.callCount(), 2)
+    assert.equal(fixture.latestReply()?.fields?.find(field => field.name === 'Destinataires')?.value, '2')
+    assert.equal((await fixture.recentDropIds()).length, 1)
+  })
+}
+
+test('zero eligible recipients is not reported as queue saturation', async context => {
+  const fixture = createFixture(context, { broadcastDrop: () => 0 })
+  await fixture.run()
+  assert.equal(fixture.latestReply()?.title, 'Aucun destinataire')
+  assert.deepEqual(await fixture.recentDropIds(), [])
 })

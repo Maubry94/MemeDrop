@@ -22,3 +22,14 @@ export const toMemeDropServerUrl = (serverUrl: string): URL => {
 
   return url
 }
+
+// Only the configured server may host the relay. Never include a path, query,
+// credentials or characters that could introduce another CSP directive.
+export const getTikTokRelayOrigin = (serverUrl: string) => {
+  try {
+    const url = toMemeDropServerUrl(serverUrl)
+    return /^[a-z0-9.-]+$/.test(url.hostname) ? url.origin : null
+  } catch {
+    return null
+  }
+}
