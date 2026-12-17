@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { computed, createRenderer } from 'vue'
+import { computed, createRenderer, watch } from 'vue'
 import type { Drop, DropCompletionReason } from '../../shared/types.ts'
 import { useActiveDrop } from './useActiveDrop.ts'
 
@@ -82,6 +82,34 @@ const createHarness = (context: TestContext) => {
   drops.receiveDrop(state.drop)
   return { drops, state, completions }
 }
+
+test('a TikTok start reacts once without remounting the player across replayed events', (context) => {
+  const { drops } = createHarness(context)
+  const prepared = Object.freeze({
+    ...createDrop('video'), tiktokVideoId: '1234567890123456789', tiktokSync: true,
+  })
+  drops.receiveDrop(prepared)
+  const original = drops.activeDrop.value
+  const changes: Array<boolean | undefined> = []
+  const stop = watch(
+    () => drops.activeDrop.value?.tiktokStarted,
+    (started) => changes.push(started),
+    { flush: 'sync' },
+  )
+  drops.startTikTok('stale')
+  assert.deepEqual(changes, [])
+  drops.startTikTok('video')
+  drops.receiveDrop(prepared)
+  drops.startTikTok('video')
+  assert.equal(drops.activeDrop.value, original)
+  assert.deepEqual(changes, [true])
+  stop()
+
+  drops.clearServerDrop()
+  drops.receiveDrop({ ...prepared, tiktokStarted: true })
+  drops.receiveDrop(prepared)
+  assert.equal(drops.activeDrop.value?.tiktokStarted, true)
+})
 
 for (const reason of ['ended', 'skipped', 'error', 'timeout'] as const) {
   test(`renderer preserves ${reason} on automatic completion retry`, async (context) => {

@@ -270,7 +270,9 @@ export const useActiveDrop = ({
       clearCompletionRetry()
       completionReasons.clear()
       testDrop.value = null
-      serverDrop.value = drop
+      // contextBridge can freeze incoming objects. Keep the start flag reactive
+      // without replacing the mounted player when the start signal arrives.
+      serverDrop.value = drop.tiktokSync ? { ...drop } : drop
       const isHiddenOwnDrop =
         !isOverlayView.value &&
         hideOwnDrops.value &&
@@ -284,6 +286,13 @@ export const useActiveDrop = ({
 
     if (!dropsEnabled.value || getMediaKind(drop) === 'file') {
       void completeDrop(source, drop.id, 'skipped')
+    }
+  }
+
+  const startTikTok = (dropId: string) => {
+    const drop = serverDrop.value
+    if (drop?.tiktokSync && drop.id === dropId) {
+      drop.tiktokStarted = true
     }
   }
 
@@ -416,6 +425,7 @@ export const useActiveDrop = ({
     dropActionError,
     completeActiveDrop,
     receiveDrop,
+    startTikTok,
     clearServerDrop,
     clearTestDrop,
     skipCurrentDrop,

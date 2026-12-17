@@ -61,6 +61,7 @@ const {
   dropActionError,
   completeActiveDrop,
   receiveDrop,
+  startTikTok,
   clearServerDrop,
   clearTestDrop,
   skipCurrentDrop,
@@ -114,6 +115,7 @@ const {
     serverConfig.value = config
   },
   receiveDrop,
+  startTikTok,
   clearServerDrop,
   clearTestDrop,
   retryServerDropCompletion,

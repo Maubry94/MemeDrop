@@ -16,6 +16,7 @@ import type {
   ShortcutActionId,
   ShortcutConfig,
   ShortcutStatus,
+  TikTokStatus,
 } from './types.js'
 
 export type Unsubscribe = () => void
@@ -106,6 +107,8 @@ export type MemeDropOverlayPreloadApi = Pick<
   | 'getOverlayState'
   | 'getOverlayDisplayPreferences'
 > & {
+  onTikTokStart: (handler: (dropId: string) => void) => Unsubscribe
+  reportTikTokStatus: (status: TikTokStatus) => Promise<boolean>
   applyTikTokVolume: (
     dropId: string,
     videoId: string,

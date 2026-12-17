@@ -1,4 +1,4 @@
-import type { ConnectedUser, Drop, DropCompletionReason } from '@memedrop/protocol'
+import type { ConnectedUser, Drop, DropCompletionReason, TikTokStatus } from '@memedrop/protocol'
 import type { AppVersionInfo, ConnectionStatus, ServerConnectionConfig } from '../../shared/types'
 import { startMemeDropClient, type MemeDropClientController } from './memedropClient.ts'
 import { compareAppVersions, getReleaseUrl } from '../core/versionInfo.ts'
@@ -15,6 +15,7 @@ type DesktopClientOptions = {
   onAppVersionInfo: (info: AppVersionInfo) => void
   onIncomingDrop: () => void
   onDrop: (drop: Drop) => void
+  onTikTokStart: (dropId: string) => void
   onControlOnlyDrop: (drop: Drop) => void
   onClearDrop: () => void
   onStatus: (status: ConnectionStatus) => void
@@ -32,6 +33,7 @@ export const createDesktopClient = ({
   onAppVersionInfo,
   onIncomingDrop,
   onDrop,
+  onTikTokStart,
   onControlOnlyDrop,
   onClearDrop,
   onStatus,
@@ -87,6 +89,20 @@ export const createDesktopClient = ({
     onClearDrop()
   }
 
+  const reportTikTokStatus = (status: TikTokStatus): boolean => {
+    if (
+      disposed ||
+      !getDropsEnabled() ||
+      !currentPresentedDrop?.tiktokSync ||
+      currentPresentedDrop.id !== status.dropId ||
+      ((status.phase === 'playing' || status.phase === 'progress') && !currentPresentedDrop.tiktokStarted)
+    ) {
+      return false
+    }
+
+    return client?.reportTikTokStatus(status) ?? false
+  }
+
   const startOrRestart = () => {
     if (disposed) {
       return
@@ -123,6 +139,10 @@ export const createDesktopClient = ({
         if (disposed || generation !== clientGeneration) {
           return
         }
+        // A retransmitted preparation must not rewind a playing or skipped drop.
+        if (currentServerDrop?.tiktokSync && currentServerDrop.id === drop.id) {
+          return
+        }
         onIncomingDrop()
         currentServerDrop = drop
         currentPresentedDrop = null
@@ -141,6 +161,22 @@ export const createDesktopClient = ({
         }
         currentPresentedDrop = drop
         onDrop(drop)
+      },
+      onTikTokStart: (dropId) => {
+        if (
+          disposed ||
+          generation !== clientGeneration ||
+          !getDropsEnabled() ||
+          !currentPresentedDrop?.tiktokSync ||
+          currentPresentedDrop.id !== dropId ||
+          currentPresentedDrop.tiktokStarted
+        ) {
+          return
+        }
+        // Persist the start before sending it: a reloading overlay reads the snapshot.
+        currentPresentedDrop = { ...currentPresentedDrop, tiktokStarted: true }
+        currentServerDrop = currentPresentedDrop
+        onTikTokStart(dropId)
       },
       onClearDrop: () => {
         if (disposed || generation !== clientGeneration) {
@@ -235,6 +271,7 @@ export const createDesktopClient = ({
     scheduleReconnect,
     updateDropsEnabled,
     completeDrop,
+    reportTikTokStatus,
     stopCurrentDropForEveryone,
     getConnectedUsers,
     getPresentedDrop,

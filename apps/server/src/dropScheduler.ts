@@ -1,4 +1,5 @@
-import type { Drop, DropCompletionReason } from '@memedrop/protocol'
+import type { Drop, DropCompletionReason, TikTokStatus } from '@memedrop/protocol'
+import { createTikTokSync, type TikTokSyncOptions } from './tiktokSync.js'
 import type { BroadcastDrop } from './types.js'
 
 const DEFAULT_IMAGE_SAFETY_TIMEOUT_MS = 60 * 1000
@@ -17,6 +18,7 @@ type DropJob<TTarget> = {
   targetUserId: string | null
   safetyTimer: ReturnType<typeof setTimeout> | null
   completionTimer: ReturnType<typeof setTimeout> | null
+  sync: ReturnType<typeof createTikTokSync<TTarget>>
   starting: boolean
 }
 
@@ -27,6 +29,7 @@ type DropSchedulerOptions<TTarget> = {
   getTargetsByUserId: (userId: string) => TTarget[]
   sendDrop: (target: TTarget, drop: Drop) => void
   sendClear: (target: TTarget) => void
+  tiktokSync?: TikTokSyncOptions<TTarget>
   getLogSummary?: () => string
   getTargetLogLabel?: (target: TTarget) => string
   imageSafetyTimeoutMs?: number
@@ -43,6 +46,7 @@ export const createDropScheduler = <TTarget>({
   getTargetsByUserId,
   sendDrop,
   sendClear,
+  tiktokSync,
   getLogSummary = () => '',
   getTargetLogLabel = () => 'un client',
   imageSafetyTimeoutMs = DEFAULT_IMAGE_SAFETY_TIMEOUT_MS,
@@ -93,6 +97,7 @@ export const createDropScheduler = <TTarget>({
   }
 
   const clearJobTimers = (job: DropJob<TTarget>) => {
+    job.sync?.dispose()
     if (job.safetyTimer) {
       clearTimeout(job.safetyTimer)
       job.safetyTimer = null
@@ -141,10 +146,41 @@ export const createDropScheduler = <TTarget>({
       : mediaSafetyTimeoutMs
   }
 
+  // During preparation only sync-capable clients receive the drop. The
+  // second pass starts those players and delivers legacy drops normally.
+  const deliver = (job: DropJob<TTarget>) => {
+    const sync = job.sync
+    job.starting = true
+    for (const target of job.pending) {
+      try {
+        if (sync?.supports(target)) {
+          if (sync.preparing()) sendDrop(target, { ...job.drop, tiktokSync: true })
+          else sync.sendStart(target)
+        } else if (!sync?.preparing()) {
+          sendDrop(target, job.drop)
+        }
+      } catch (error) {
+        logger.warn(
+          `Envoi du drop ${job.drop.id} impossible pour ${getTargetLogLabel(target)}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+        job.pending.delete(target)
+        sync?.remove(target)
+      }
+    }
+    job.starting = false
+    if (!job.pending.size) {
+      finishJob(job)
+      scheduleDrops()
+    } else {
+      sync?.startIfReady()
+    }
+  }
+
   const startJob = (job: DropJob<TTarget>, targets: TTarget[]) => {
     job.targets = new Set(targets)
     job.pending = new Set(targets)
-    job.starting = true
     if (job.scope === 'global') {
       activeGlobalJob = job
     }
@@ -164,27 +200,15 @@ export const createDropScheduler = <TTarget>({
     }, getSafetyTimeoutMs(job.drop))
     job.safetyTimer.unref()
 
-    for (const target of targets) {
-      // A synchronous callback can remove a recipient or cancel this job.
-      if (!jobs.has(job) || !job.pending.has(target)) {
-        continue
-      }
-      try {
-        sendDrop(target, job.drop)
-      } catch (error) {
-        logger.warn(
-          `Envoi du drop ${job.drop.id} impossible pour ${getTargetLogLabel(target)}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        )
-        job.pending.delete(target)
-      }
+    if (tiktokSync && job.drop.tiktokVideoId) {
+      job.sync = createTikTokSync(
+        job.drop.id, targets, tiktokSync,
+        () => deliver(job),
+        (target) => completeDropForTarget(target, job.drop.id, 'timeout'),
+        logger,
+      )
     }
-    job.starting = false
-    if (!job.pending.size) {
-      finishJob(job)
-      scheduleAgain = true
-    }
+    deliver(job)
   }
 
   const scheduleDrops = () => {
@@ -265,6 +289,7 @@ export const createDropScheduler = <TTarget>({
       targetUserId,
       safetyTimer: null,
       completionTimer: null,
+      sync: null,
       starting: false,
     }
     jobs.add(job)
@@ -279,15 +304,26 @@ export const createDropScheduler = <TTarget>({
     return recipientCount
   }
 
+  const reportTikTokStatus = (target: TTarget, status: TikTokStatus) => {
+    const job = activeJobByTarget.get(target)
+    if (!job?.sync || job.drop.id !== status.dropId || !job.pending.has(target)) return
+    job.sync.report(target, status)
+    if (!job.starting && status.phase === 'ready') job.sync.startIfReady()
+  }
+
   const completeDropForTarget = (
     target: TTarget,
     dropId: string,
     reason?: DropCompletionReason,
   ) => {
     const job = activeJobByTarget.get(target)
-    if (!job || !jobs.has(job) || job.drop.id !== dropId || !job.pending.delete(target)) {
+    if (!job || !jobs.has(job) || job.drop.id !== dropId || !job.pending.has(target)) {
       return
     }
+    if (job.sync?.preparing() && (!job.sync.supports(target) || reason === 'ended')) return
+    const normalEnd = reason === 'ended' && (!job.sync || job.sync.credibleEnd(target))
+    job.pending.delete(target)
+    job.sync?.remove(target)
 
     // Keep each recipient's server snapshot and reservation until the whole
     // group finishes. The desktop hides its local presentation on completion,
@@ -300,12 +336,20 @@ export const createDropScheduler = <TTarget>({
       scheduleDrops()
       return
     }
+    if (!job.starting) job.sync?.startIfReady()
 
     // A skipped/error/timeout (or old client) acknowledgement says nothing about
     // the media duration and must not cut off the other viewers.
-    if (reason === 'ended' && job.pending.size && !job.completionTimer) {
-      job.completionTimer = setTimeout(() => {
+    if (normalEnd && job.pending.size && !job.completionTimer) {
+      const endedAt = Date.now()
+      const finishAfterGrace = () => {
         if (!jobs.has(job)) {
+          return
+        }
+        const remaining = job.sync?.remainingGrace(endedAt)
+        if (remaining) {
+          job.completionTimer = setTimeout(finishAfterGrace, remaining)
+          job.completionTimer.unref()
           return
         }
         logger.warn(
@@ -313,7 +357,8 @@ export const createDropScheduler = <TTarget>({
         )
         finishJob(job, true)
         scheduleDrops()
-      }, completionGraceMs)
+      }
+      job.completionTimer = setTimeout(finishAfterGrace, completionGraceMs)
       job.completionTimer.unref()
     }
   }
@@ -324,8 +369,11 @@ export const createDropScheduler = <TTarget>({
       activeJobByTarget.delete(target)
       job.targets.delete(target)
       job.pending.delete(target)
+      job.sync?.remove(target)
       if (!job.pending.size && !job.starting) {
         finishJob(job)
+      } else if (!job.starting) {
+        job.sync?.startIfReady()
       }
     }
     scheduleDrops()
@@ -361,6 +409,7 @@ export const createDropScheduler = <TTarget>({
 
   return {
     completeDropForTarget,
+    reportTikTokStatus,
     enqueueDrop,
     removeTarget,
     replaceTarget,

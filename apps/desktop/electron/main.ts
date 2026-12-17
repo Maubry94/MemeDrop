@@ -335,6 +335,7 @@ const desktopClient = createDesktopClient({
     windows.keepOverlayAboveFullscreen()
     sendToWindows('drop-received', drop)
   },
+  onTikTokStart: (dropId) => windows.sendToOverlay('tiktok-start', dropId),
   onControlOnlyDrop: (drop) => {
     windows.sendToControl('drop-received', drop)
   },
@@ -709,11 +710,13 @@ if (hasInstanceLock) app.whenReady().then(async () => {
 
       return clearCurrentTestDrop()
     },
+    reportTikTokStatus: desktopClient.reportTikTokStatus,
     applyTikTokVolume: async (dropId, videoId, volume) => {
       const presentedDrop = desktopClient.getPresentedDrop()
       if (
         presentedDrop?.id !== dropId ||
-        presentedDrop.tiktokVideoId !== videoId
+        presentedDrop.tiktokVideoId !== videoId ||
+        (presentedDrop.tiktokSync && !presentedDrop.tiktokStarted)
       ) {
         return {
           applied: false,

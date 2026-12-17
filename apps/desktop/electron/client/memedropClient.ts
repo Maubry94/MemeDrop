@@ -5,6 +5,7 @@ import type {
   DropCompletionReason,
   MemeDropClientMessage,
   MemeDropServerMessage,
+  TikTokStatus,
 } from '@memedrop/protocol'
 import type { ConnectionStatus } from '../../shared/types'
 import { toMemeDropServerUrl } from './serverUrl.ts'
@@ -24,6 +25,7 @@ type MemeDropClientOptions = {
   clientInstanceId: string
   dropsEnabled: boolean
   onDrop: (drop: Drop) => void
+  onTikTokStart: (dropId: string) => void
   onClearDrop: () => void
   onConnectedUsers: (users: ConnectedUser[], latestAppVersion: string) => void
   onDisconnected: () => void
@@ -53,6 +55,7 @@ const defaultRuntime: MemeDropClientRuntime = {
 
 export type MemeDropClientController = {
   completeDrop: (dropId: string, reason?: DropCompletionReason) => boolean
+  reportTikTokStatus: (status: TikTokStatus) => boolean
   stopDrop: (dropId: string) => boolean
   updateDropsEnabled: (enabled: boolean) => boolean
   stop: () => void
@@ -76,6 +79,7 @@ const getWebSocketHeaders = (
   clientInstanceId: string,
 ): Record<string, string> => ({
   authorization: `Bearer ${authToken}`,
+  'x-memedrop-tiktok-sync': '1',
   ...(accessKey?.trim() ? { 'x-memedrop-key': accessKey.trim() } : {}),
   ...(appVersion.trim() ? { 'x-memedrop-app-version': appVersion.trim() } : {}),
   ...(clientInstanceId.trim()
@@ -89,7 +93,12 @@ const isDrop = (value: unknown): value is Drop => {
   }
 
   const drop = value as Partial<Drop>
-  return typeof drop.id === 'string' && typeof drop.url === 'string'
+  return (
+    typeof drop.id === 'string' &&
+    typeof drop.url === 'string' &&
+    (drop.tiktokSync === undefined || typeof drop.tiktokSync === 'boolean') &&
+    (!drop.tiktokSync || (typeof drop.tiktokVideoId === 'string' && /^\d{10,30}$/.test(drop.tiktokVideoId)))
+  )
 }
 
 export function startMemeDropClient(
@@ -104,6 +113,7 @@ export function startMemeDropClient(
     clientInstanceId,
     dropsEnabled,
     onDrop,
+    onTikTokStart,
     onClearDrop,
     onConnectedUsers,
     onDisconnected,
@@ -120,6 +130,7 @@ export function startMemeDropClient(
     })
     return {
       completeDrop: () => false,
+      reportTikTokStatus: () => false,
       stopDrop: () => false,
       updateDropsEnabled: () => false,
       stop: () => undefined,
@@ -138,6 +149,7 @@ export function startMemeDropClient(
     })
     return {
       completeDrop: () => false,
+      reportTikTokStatus: () => false,
       stopDrop: () => false,
       updateDropsEnabled: () => false,
       stop: () => undefined,
@@ -403,7 +415,13 @@ export function startMemeDropClient(
 
         if ((message.type === 'active-drop' || message.type === 'drop') && isDrop(message.drop)) {
           console.log(`Drop reçu du serveur MemeDrop : ${message.drop.id}`)
+          // Only a subsequent start signal may release a synchronized player.
+          delete message.drop.tiktokStarted
           onDrop(message.drop)
+        }
+
+        if (message.type === 'tiktok-start' && typeof message.dropId === 'string') {
+          onTikTokStart(message.dropId)
         }
 
         if (message.type === 'clear-drop') {
@@ -506,6 +524,8 @@ export function startMemeDropClient(
       }
       return sendMessage(payload)
     },
+    reportTikTokStatus: (status: TikTokStatus) =>
+      sendMessage({ ...status, type: 'tiktok-status' }),
     stopDrop: (dropId: string) =>
       sendMessage({
         type: 'drop-stop',

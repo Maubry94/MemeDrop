@@ -2,16 +2,19 @@
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import { TIKTOK_FALLBACK_VOLUME } from '../../../shared/media'
-import type { Drop, DropCompletionReason } from '../../../shared/types'
+import type { Drop, DropCompletionReason, TikTokFailureReason, TikTokStatus } from '../../../shared/types'
 import {
   canRetryTikTokError,
+  createTikTokReporter,
   getTikTokEmbedUrl,
+  getTikTokFailureMessage,
   getTikTokImageProgressAction,
+  getTikTokPlayerErrorCode,
   getTikTokPlaybackStateAction,
   getTikTokVolumeRetryDelay,
+  isCredibleTikTokEnd,
   shouldRequestTikTokPlayback,
   isTikTokPhotoPost,
-  isTikTokRateLimit,
   TIKTOK_LAST_SLIDE_TIMEOUT_MS,
   TIKTOK_START_COMMANDS,
 } from './tiktokPlayerPolicy'
@@ -25,6 +28,8 @@ type TikTokPlayerMessage = {
 
 const relayOrigin = new URLSearchParams(window.location.search).get('tiktokOrigin')
 const TIKTOK_STARTUP_TIMEOUT_MS = 30_000
+// Leave room for slow first loads, but finish before the server's idle limit.
+const TIKTOK_SYNC_STARTUP_TIMEOUT_MS = 22_000
 const TIKTOK_STALL_TIMEOUT_MS = 20_000
 
 const props = defineProps<{
@@ -37,7 +42,7 @@ const emit = defineEmits<{
   advance: [dropId: string, reason: DropCompletionReason]
   loading: [dropId: string]
   ready: [dropId: string]
-  unavailable: [dropId: string, rateLimited: boolean]
+  unavailable: [dropId: string, message: string]
 }>()
 
 const tiktokIframe = ref<HTMLIFrameElement | null>(null)
@@ -49,18 +54,17 @@ let completedDropId: string | null = null
 let playerReadyDropId: string | null = null
 let playbackStartedDropId: string | null = null
 let lastCurrentTime: number | null = null
+let videoDuration: number | null = null
 let lastImageIndex: number | null = null
+let prepared = false
+let slideAdvancedDuringPreparation = false
+let resumedAfterPause = false
+let reporter: ReturnType<typeof createTikTokReporter>
 let retryCount = 0
 let volumeApplicationRevision = 0
 let volumeApplicationStartedKey: string | null = null
 let volumeRetryAttempt = 0
 let volumeRetryTimer: number | undefined
-
-type TikTokFailureReason =
-  | 'iframe-error'
-  | 'player-error'
-  | 'stall-timeout'
-  | 'startup-timeout'
 
 type TikTokWatchdogPhase = 'stall' | 'startup' | 'slide'
 
@@ -85,7 +89,8 @@ const portraitFrameStyle = computed<CSSProperties>(() => {
 
 const tiktokEmbedUrl = computed(() => getTikTokEmbedUrl(relayOrigin, props.drop.tiktokVideoId))
 const photoPost = computed(() => isTikTokPhotoPost(props.drop.url, props.drop.tiktokVideoId))
-const isSlideshow = () => photoPost.value || lastImageIndex !== null
+const isSlideshow = () => photoPost.value || slideAdvancedDuringPreparation || lastImageIndex !== null
+const waitingForGroup = () => props.drop.tiktokSync && !props.drop.tiktokStarted
 
 const clearTikTokWatchdog = () => {
   tiktokWatchdogRevision += 1
@@ -113,7 +118,7 @@ function armTikTokWatchdog(expectedDropId: string, phase: TikTokWatchdogPhase) {
 
   clearTikTokWatchdog()
   const delay = {
-    startup: TIKTOK_STARTUP_TIMEOUT_MS,
+    startup: props.drop.tiktokSync ? TIKTOK_SYNC_STARTUP_TIMEOUT_MS : TIKTOK_STARTUP_TIMEOUT_MS,
     stall: TIKTOK_STALL_TIMEOUT_MS,
     slide: TIKTOK_LAST_SLIDE_TIMEOUT_MS,
   }[phase]
@@ -130,7 +135,7 @@ function armTikTokWatchdog(expectedDropId: string, phase: TikTokWatchdogPhase) {
 
       tiktokWatchdogTimer = undefined
       tiktokWatchdogRevision += 1
-      if (phase === 'slide') {
+      if (phase === 'slide' && lastImageIndex) {
         advanceDrop(expectedDropId, 'ended')
       } else {
         handleTikTokFailure(expectedDropId, `${phase}-timeout`)
@@ -151,6 +156,10 @@ function retryTikTokPlayer(expectedDropId: string) {
   }
 
   retryCount += 1
+  prepared = false
+  slideAdvancedDuringPreparation = false
+  resumedAfterPause = false
+  videoDuration = null
   playerReadyDropId = null
   isPlayerReady.value = false
   emit('loading', expectedDropId)
@@ -164,6 +173,13 @@ function retryTikTokPlayer(expectedDropId: string) {
   return true
 }
 
+function reportStatus(status: TikTokStatus) {
+  if (!props.drop.tiktokSync || props.drop.id !== status.dropId || completedDropId === status.dropId) return
+  void window.memedropOverlay?.reportTikTokStatus(status).catch(() => {
+    console.warn('Transmission de l’état du lecteur TikTok impossible.')
+  })
+}
+
 function handleTikTokFailure(
   expectedDropId: string,
   reason: TikTokFailureReason,
@@ -173,8 +189,20 @@ function handleTikTokFailure(
     return
   }
 
-  const failedAttempt = iframeRevision.value + 1
-  const retrying = canRetryTikTokError(errorCode) && retryTikTokPlayer(expectedDropId)
+  const failedAttempt = iframeRevision.value === 0 ? 1 : 2
+  const retrying = reason !== 'relay-unavailable' && reason !== 'slide-timeout' &&
+    !(props.drop.tiktokSync && reason === 'startup-timeout') &&
+    canRetryTikTokError(errorCode) && retryTikTokPlayer(expectedDropId)
+  // Dispatch before the ACK removes the active player. Diagnostics never
+  // delay the ACK or replace it, even when the server is unreachable.
+  reportStatus({
+    dropId: expectedDropId,
+    phase: 'failure',
+    reason,
+    attempt: failedAttempt,
+    retrying,
+    ...(errorCode !== null && { errorCode }),
+  })
   console.warn('Lecteur TikTok indisponible.', {
     action: retrying ? 'retry' : 'advance',
     attempt: failedAttempt,
@@ -183,20 +211,18 @@ function handleTikTokFailure(
   })
 
   if (!retrying) {
-    emit('unavailable', expectedDropId, isTikTokRateLimit(errorCode))
-    advanceDrop(
-      expectedDropId,
-      reason === 'startup-timeout' || reason === 'stall-timeout' ? 'timeout' : 'error',
-    )
+    emit('unavailable', expectedDropId, getTikTokFailureMessage(reason, errorCode))
+    advanceDrop(expectedDropId, reason.endsWith('-timeout') ? 'timeout' : 'error')
   }
 }
 
-const sendTikTokCommand = (type: 'play' | 'pause' | 'mute' | 'unMute') => {
+const sendTikTokCommand = (type: 'play' | 'pause' | 'mute' | 'navigateTo') => {
   if (!relayOrigin) return
   tiktokIframe.value?.contentWindow?.postMessage(
     {
       'x-tiktok-player': true,
       type,
+      ...(type === 'navigateTo' ? { value: 0 } : {}),
     },
     relayOrigin,
   )
@@ -298,6 +324,7 @@ const applyDropVolume = async (expectedDropId: string, expectedAttempt: number) 
 
 const startTikTokPlayer = (expectedDropId: string, expectedAttempt: number) => {
   if (
+    (waitingForGroup() && prepared) ||
     !isCurrentPlayer(expectedDropId, expectedAttempt) ||
     !shouldRequestTikTokPlayback(playbackStartedDropId === expectedDropId)
   ) {
@@ -360,25 +387,6 @@ const getTikTokProgress = (message: TikTokPlayerMessage) => {
   }
 }
 
-const getTikTokPlayerErrorCode = (message: TikTokPlayerMessage) => {
-  if (typeof message.value === 'number' && Number.isFinite(message.value)) {
-    return message.value
-  }
-
-  if (!message.value || typeof message.value !== 'object') {
-    return null
-  }
-
-  const value = message.value as Record<string, unknown>
-  for (const key of ['code', 'errorCode']) {
-    if (typeof value[key] === 'number' && Number.isFinite(value[key])) {
-      return value[key] as number
-    }
-  }
-
-  return null
-}
-
 const getTikTokImageIndex = (message: TikTokPlayerMessage) => {
   if (message.type !== 'onImageChange') {
     return null
@@ -421,9 +429,11 @@ const markTikTokPlaybackStarted = (expectedDropId: string, expectedAttempt: numb
     return
   }
 
+  const firstFrame = playbackStartedDropId !== expectedDropId
   playbackStartedDropId = expectedDropId
+  reporter.playing(performance.now())
   markTikTokPlayerReady(expectedDropId, expectedAttempt)
-  if (!isSlideshow()) armTikTokWatchdog(expectedDropId, 'stall')
+  if (!isSlideshow() && firstFrame) armTikTokWatchdog(expectedDropId, 'stall')
   applyInitialTikTokVolume(expectedDropId, expectedAttempt)
 }
 
@@ -448,16 +458,45 @@ const handleTikTokMessage = (event: MessageEvent) => {
   }
 
   if (message.type === 'onPlayerError') {
-    handleTikTokFailure(expectedDropId, 'player-error', getTikTokPlayerErrorCode(message))
+    handleTikTokFailure(expectedDropId, 'player-error', getTikTokPlayerErrorCode(message.value))
+    return
+  }
+
+  const progress = getTikTokProgress(message)
+  const imageIndex = getTikTokImageIndex(message)
+  if (waitingForGroup()) {
+    // Warm up the actual media behind the audio gate. The loaded iframe
+    // alone does not mean that TikTok can play (the API may still be busy).
+    if (imageIndex !== null) slideAdvancedDuringPreparation = true
+    if (
+      (message.type === 'onStateChange' && message.value === 1) ||
+      (progress && progress.currentTime > 0 && progress.currentTime !== progress.duration) ||
+      (isSlideshow() && (message.type === 'onPlayerReady' || imageIndex !== null))
+    ) {
+      prepared = true
+      sendTikTokCommand('mute')
+      sendTikTokCommand('pause')
+      reporter.ready()
+    } else if (message.type === 'onPlayerReady') {
+      startTikTokPlayer(expectedDropId, iframeRevision.value)
+    }
     return
   }
 
   if (message.type === 'onStateChange') {
+    if (message.value === 2 && prepared && !resumedAfterPause && playbackStartedDropId === null) {
+      // The pause acknowledgement may have crossed the server's start signal.
+      resumedAfterPause = true
+      startTikTokPlayer(expectedDropId, iframeRevision.value)
+    }
     const action = getTikTokPlaybackStateAction(
       message.value,
       playbackStartedDropId === expectedDropId,
     )
-    if (action === 'ended' && !isSlideshow()) {
+    if (
+      action === 'ended' && !isSlideshow() &&
+      isCredibleTikTokEnd(lastCurrentTime, videoDuration, reporter.elapsed(performance.now()))
+    ) {
       advanceDrop(expectedDropId, 'ended')
     }
     if (action === 'started') {
@@ -467,12 +506,13 @@ const handleTikTokMessage = (event: MessageEvent) => {
   }
 
   if (message.type === 'onPlayerReady') {
-    markTikTokPlayerReady(expectedDropId, iframeRevision.value)
+    if (!props.drop.tiktokSync || isSlideshow()) {
+      markTikTokPlayerReady(expectedDropId, iframeRevision.value)
+    }
     startTikTokPlayer(expectedDropId, iframeRevision.value)
     return
   }
 
-  const progress = getTikTokProgress(message)
   if (progress !== null) {
     // On a photo post this timeline belongs to the music, not the slides.
     if (isSlideshow()) {
@@ -481,28 +521,31 @@ const handleTikTokMessage = (event: MessageEvent) => {
       }
       return
     }
+    videoDuration = progress.duration ?? videoDuration
     const action = getPlaybackProgressAction({
       currentTimeSeconds: progress.currentTime,
-      durationSeconds: progress.duration,
+      durationSeconds: videoDuration,
       previousTimeSeconds: lastCurrentTime,
     })
 
     if (action === 'ended') {
-      lastCurrentTime = progress.currentTime
-      advanceDrop(expectedDropId, 'ended')
+      if (isCredibleTikTokEnd(lastCurrentTime, videoDuration, reporter.elapsed(performance.now()))) {
+        advanceDrop(expectedDropId, 'ended')
+      }
     } else if (action === 'restarted') {
       lastCurrentTime = progress.currentTime
       advanceDrop(expectedDropId, 'error')
     } else if (action === 'progressed') {
       lastCurrentTime = progress.currentTime
       markTikTokPlaybackStarted(expectedDropId, iframeRevision.value)
+      armTikTokWatchdog(expectedDropId, 'stall')
+      reporter.progress(performance.now(), lastCurrentTime, videoDuration)
     } else if (action === 'rewound') {
       lastCurrentTime = progress.currentTime
     }
     return
   }
 
-  const imageIndex = getTikTokImageIndex(message)
   if (imageIndex !== null) {
     const action = getTikTokImageProgressAction({
       currentIndex: imageIndex,
@@ -514,6 +557,8 @@ const handleTikTokMessage = (event: MessageEvent) => {
     } else if (action === 'progressed') {
       lastImageIndex = imageIndex
       markTikTokPlaybackStarted(expectedDropId, iframeRevision.value)
+      const now = performance.now()
+      reporter.progress(now, reporter.elapsed(now) / 1000)
       armTikTokWatchdog(expectedDropId, 'slide')
     }
   }
@@ -548,6 +593,11 @@ const handleTikTokError = (event: Event) => {
 
 const resetTikTokDrop = (dropId: string) => {
   clearTikTokWatchdog()
+  prepared = false
+  slideAdvancedDuringPreparation = false
+  resumedAfterPause = false
+  videoDuration = null
+  reporter = createTikTokReporter((status) => reportStatus({ dropId, ...status }))
   completedDropId = null
   playerReadyDropId = null
   isPlayerReady.value = false
@@ -562,15 +612,26 @@ const resetTikTokDrop = (dropId: string) => {
   clearTikTokVolumeRetry()
 
   if (!tiktokEmbedUrl.value) {
-    window.queueMicrotask(() => {
-      emit('unavailable', dropId, false)
-      advanceDrop(dropId, 'error')
-    })
+    window.queueMicrotask(() => handleTikTokFailure(dropId, 'relay-unavailable'))
     return
   }
 
   armTikTokWatchdog(dropId, 'startup')
 }
+
+watch(
+  () => props.drop.tiktokStarted,
+  (started) => {
+    if (!started || !props.drop.tiktokSync || completedDropId === props.drop.id) return
+    if (prepared && isSlideshow()) {
+      // Pausing a photo post only stops its music. Reset the slide before
+      // revealing it, then leave subsequent transitions to the native player.
+      if (slideAdvancedDuringPreparation) sendTikTokCommand('navigateTo')
+      markTikTokPlayerReady(props.drop.id, iframeRevision.value)
+    }
+    startTikTokPlayer(props.drop.id, iframeRevision.value)
+  },
+)
 
 watch(
   () => props.volume,

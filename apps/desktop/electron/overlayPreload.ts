@@ -7,6 +7,7 @@ import type {
   DropCompletionReason,
   OverlayDisplayPreferences,
   OverlayState,
+  TikTokStatus,
 } from '../shared/types'
 
 const onChannel = <T>(channel: string, handler: (payload: T) => void): Unsubscribe => {
@@ -36,6 +37,9 @@ const overlayApi = {
     ipcRenderer.invoke('get-active-drop-snapshot'),
   getOverlayDisplayPreferences: () =>
     ipcRenderer.invoke('get-overlay-display-preferences'),
+  onTikTokStart: (handler: (dropId: string) => void) => onChannel('tiktok-start', handler),
+  reportTikTokStatus: (status: TikTokStatus) =>
+    ipcRenderer.invoke('report-tiktok-status', status),
   applyTikTokVolume: (dropId: string, videoId: string, volume: number) =>
     ipcRenderer.invoke('apply-tiktok-volume', dropId, videoId, volume),
   releaseTikTokAudio: (dropId: string) =>

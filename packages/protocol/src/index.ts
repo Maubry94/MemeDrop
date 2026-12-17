@@ -14,6 +14,9 @@ export type Drop = {
   youtubeVideoId?: string | null
   youtubeClip?: YouTubeClip | null
   tiktokVideoId?: string | null
+  tiktokSync?: boolean
+  /** Local desktop snapshot only, once the matching start signal has arrived. */
+  tiktokStarted?: boolean
   caption: string | null
   authorId: string | null
   ownerId?: string | null
@@ -45,7 +48,35 @@ export type ConnectedUser = {
 
 export type DropCompletionReason = 'ended' | 'skipped' | 'error' | 'timeout'
 
+export type TikTokPlaybackStatus = {
+  dropId: string
+  phase: 'ready' | 'playing' | 'progress'
+  currentTime?: number
+  duration?: number
+}
+
+export type TikTokFailureReason =
+  | 'player-error'
+  | 'iframe-error'
+  | 'relay-unavailable'
+  | 'startup-timeout'
+  | 'stall-timeout'
+  | 'slide-timeout'
+
+// Telemetry only: never replace a drop-completed acknowledgement with this.
+export type TikTokFailureStatus = {
+  dropId: string
+  phase: 'failure'
+  reason: TikTokFailureReason
+  errorCode?: number
+  attempt: 1 | 2
+  retrying: boolean
+}
+
+export type TikTokStatus = TikTokPlaybackStatus | TikTokFailureStatus
+
 export type MemeDropClientMessage =
+  | ({ type: 'tiktok-status' } & TikTokStatus)
   | {
       type: 'drop-completed'
       dropId: string
@@ -61,6 +92,10 @@ export type MemeDropClientMessage =
     }
 
 export type MemeDropServerMessage =
+  | {
+      type: 'tiktok-start'
+      dropId: string
+    }
   | {
       type: 'active-drop' | 'drop'
       drop: Drop

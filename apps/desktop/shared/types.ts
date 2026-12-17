@@ -7,6 +7,10 @@ export type {
   DropCompletionReason,
   MemeDropClientMessage,
   MemeDropServerMessage,
+  TikTokFailureReason,
+  TikTokFailureStatus,
+  TikTokPlaybackStatus,
+  TikTokStatus,
   YouTubeClip,
 } from '@memedrop/protocol'
 

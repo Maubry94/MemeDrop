@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type { TikTokVolumeApplicationResult } from '../../shared/preloadApi'
 import { DEFAULT_CONTROL_PANEL_SECTION_STATE } from '../../shared/types'
+import { requireDropId, requireTikTokStatus } from './dropValidation.ts'
 import type {
   AppPreferences,
   ActiveDropSnapshot,
@@ -20,6 +21,7 @@ import type {
   ShortcutActionId,
   ShortcutConfig,
   ShortcutStatus,
+  TikTokStatus,
 } from '../../shared/types'
 
 export type MemeDropIpcHandlers = {
@@ -68,6 +70,7 @@ export type MemeDropIpcHandlers = {
   stopCurrentDropForEveryone: (dropId: string) => boolean
   emitTestDrop: (drop: Drop) => boolean
   clearTestDrop: (dropId: string) => boolean
+  reportTikTokStatus: (status: TikTokStatus) => boolean
   applyTikTokVolume: (
     dropId: string,
     videoId: string,
@@ -96,13 +99,6 @@ export const registerMemeDropIpcHandlers = (handlers: MemeDropIpcHandlers) => {
 
       return listener(event, ...(args as TArgs))
     })
-  }
-
-  const requireDropId = (value: unknown) => {
-    if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,512}$/.test(value)) {
-      throw new Error('Identifiant de drop invalide.')
-    }
-    return value
   }
 
   const requireControlPanelSectionId = (value: unknown): ControlPanelSectionId => {
@@ -251,6 +247,17 @@ export const registerMemeDropIpcHandlers = (handlers: MemeDropIpcHandlers) => {
   handle(
     'clear-test-drop',
     (_event, dropId: string) => handlers.clearTestDrop(requireDropId(dropId)),
+    true,
+  )
+  handle(
+    'report-tiktok-status',
+    (event, status: unknown) => {
+      if (!handlers.isOverlaySender(event.sender)) {
+        throw new Error('État du lecteur TikTok refusé hors de l’overlay.')
+      }
+
+      return handlers.reportTikTokStatus(requireTikTokStatus(status))
+    },
     true,
   )
   handle(

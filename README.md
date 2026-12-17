@@ -182,7 +182,17 @@ Le troisième champ est son GID, généralement `568`. Renseigne cette valeur da
 
 Crée enfin les deux Custom Apps à partir de leurs fichiers Compose. Le site est publié sur le port `3010` de TrueNAS. Pour un accès public, place ce port derrière le reverse proxy HTTPS ou le tunnel de ton choix et conserve la même origine dans `PUBLIC_BASE_URL`.
 
-Pour mettre à jour le code, exécute `git pull --ff-only` à la racine du dépôt puis reconstruis les images des Custom Apps concernées. Pour le passage à la 4.0.7, reconstruis d’abord `memedrop-web` pour installer le lecteur TikTok, puis `memedrop-server` pour les commandes Discord, avant de publier le desktop.
+Pour mettre à jour le code, exécute `git pull --ff-only` à la racine du dépôt puis reconstruis les images des Custom Apps concernées. De la 4.0.7 à la 4.0.8, reconstruis uniquement `memedrop-server` avant de publier le desktop. Si tu viens d’une version antérieure, reconstruis d’abord `memedrop-web` pour installer le lecteur TikTok.
+
+### Synchronisation TikTok
+
+Avec le serveur et le desktop 4.0.8, les lecteurs se préparent en silence. Le serveur donne le départ dès qu’ils sont prêts, au plus tard après 7 secondes. Les anciennes versions reçoivent le drop à ce moment-là, sans préchargement. Un lecteur qui continue à progresser peut finir sa lecture jusqu’à 12 secondes après la première fin confirmée. Le drop suivant reste collectif.
+
+En cas d’échec, cherche `[tiktok-diag]` dans les logs de `memedrop-server`. Chaque ligne indique le drop, un numéro de lecteur propre à ce drop, le temps depuis le début de la préparation et si l’application réessaie. Aucune option à activer.
+
+- `player-error` : erreur signalée par TikTok. Les [codes du lecteur](https://developers.tiktok.com/docs/en/embed-player) distinguent notamment le contenu introuvable (`1001`), le serveur TikTok (`2001`), la lecture (`3001`) et le démarrage automatique (`3002`). MemeDrop traite `2005` et `429` comme une limitation temporaire.
+- `startup-timeout`, `stall-timeout` ou `slide-timeout` : démarrage trop long, lecture figée ou absence de changement de photo. Le délai ne permet pas à lui seul d’identifier la cause.
+- `relay-unavailable` ou `iframe-error` : vérifie l’adresse du serveur et l’accès à `/player/tiktok/`.
 
 ## Diagnostiquer une commande Discord lente
 

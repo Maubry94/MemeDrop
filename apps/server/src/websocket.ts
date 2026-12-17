@@ -188,6 +188,10 @@ export const createMemeDropWebSocketServer = ({
     completionGraceMs,
     getEligibleTargets: getEligibleClients,
     getTargetsByUserId: getClientsByUserId,
+    tiktokSync: {
+      supportedBy: (socket) => clients.get(socket)?.tiktokSync === true,
+      sendStart: (socket, dropId) => sendJson(socket, { type: 'tiktok-start', dropId }),
+    },
     sendDrop: (socket, drop) => {
       sendJson(socket, {
         type: 'active-drop',
@@ -313,6 +317,7 @@ export const createMemeDropWebSocketServer = ({
       userAvatarUrl: verification.claims.avatarUrl ?? '',
       appVersion,
       clientInstanceId,
+      tiktokSync: request.headers['x-memedrop-tiktok-sync'] === '1',
       ready: false,
       dropsEnabled: false,
     })
@@ -346,6 +351,9 @@ export const createMemeDropWebSocketServer = ({
 
         if (message.type === 'drop-completed') {
           dropScheduler.completeDropForTarget(socket, message.dropId, message.reason)
+        }
+        if (message.type === 'tiktok-status') {
+          dropScheduler.reportTikTokStatus(socket, message)
         }
         if (message.type === 'drop-stop') {
           stopDropForEveryone(socket, message.dropId)

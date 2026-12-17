@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { Drop, DropCompletionReason } from '@memedrop/protocol'
 import { createDropScheduler } from './dropScheduler.js'
 
-type Target = { id: string; userId?: string }
+type Target = { id: string; userId?: string; sync?: boolean }
 
 const createDrop = (
   id: string,
@@ -42,6 +42,10 @@ const createHarness = (
     getEligibleTargets: () => state.targets,
     getTargetsByUserId: (userId) =>
       state.targets.filter((target) => target.userId === userId),
+    tiktokSync: {
+      supportedBy: (target) => target.sync === true,
+      sendStart: (target, dropId) => events.push(`start:${target.id}:${dropId}`),
+    },
     sendDrop: (target, drop) => {
       options.sendDrop?.(target, drop)
       events.push(`drop:${target.id}:${drop.id}`)
@@ -466,4 +470,204 @@ test('all completion reasons release a single-viewer group immediately', () => {
     harness.completeDropForTarget(target, 'first', reason)
     assert.deepEqual(harness.drops(target), ['first', 'second'])
   }
+})
+
+const createTikTok = (overrides: Partial<Drop> = {}) =>
+  createDrop('tt', 'video/tiktok', { tiktokVideoId: '7709349314165820686', ...overrides })
+
+const syncPair = () => {
+  const alice = { id: 'alice', userId: 'alice', sync: true }
+  const bob = { id: 'bob', userId: 'owner', sync: true }
+  const group = createHarness([alice, bob])
+  group.enqueueDrop(createTikTok())
+  group.enqueueDrop(createDrop('next'))
+  for (const target of [alice, bob]) {
+    group.reportTikTokStatus(target, { dropId: 'tt', phase: 'ready' })
+  }
+  group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'playing' })
+  return { alice, bob, group }
+}
+
+test('TikTok starts only once, when all remaining players have prepared', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const alice = { id: 'alice', sync: true }
+  const bob = { id: 'bob', sync: true }
+  const group = createHarness([alice, bob])
+  group.enqueueDrop(createTikTok())
+  group.reportTikTokStatus(bob, { dropId: 'old', phase: 'ready' })
+  group.reportTikTokStatus(bob, { dropId: 'tt', phase: 'playing' })
+  group.completeDropForTarget(bob, 'tt', 'ended')
+  group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'ready' })
+  t.mock.timers.tick(6_000)
+  assert.deepEqual(group.events, ['drop:alice:tt', 'drop:bob:tt'])
+  group.reportTikTokStatus(bob, { dropId: 'tt', phase: 'ready' })
+  group.reportTikTokStatus(bob, { dropId: 'tt', phase: 'ready' })
+  t.mock.timers.tick(2_000)
+  assert.deepEqual(group.events.slice(2), ['start:alice:tt', 'start:bob:tt'])
+  assert.ok(group.logs.some((entry) => entry.includes('6000 ms (2/2 prêts)')))
+})
+
+test('a late TikTok player can finish after the preparation limit and the old 3s grace', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const peer = { id: 'peer', sync: true }
+  const owner = { id: 'owner', sync: true }
+  const group = createHarness([peer, owner])
+  group.enqueueDrop(createTikTok())
+  group.enqueueDrop(createDrop('next'))
+  group.reportTikTokStatus(peer, { dropId: 'tt', phase: 'ready' })
+  t.mock.timers.tick(7_000)
+  assert.deepEqual(group.events.slice(2), ['start:peer:tt', 'start:owner:tt'])
+  group.reportTikTokStatus(peer, { dropId: 'tt', phase: 'playing' })
+  t.mock.timers.tick(9_000)
+  group.reportTikTokStatus(owner, { dropId: 'tt', phase: 'playing' })
+  t.mock.timers.tick(5_500)
+  const progress = (target: Target, currentTime: number) =>
+    group.reportTikTokStatus(target, { dropId: 'tt', phase: 'progress', currentTime, duration: 14.6 })
+  progress(peer, 14.4)
+  progress(owner, 5.4)
+  group.completeDropForTarget(peer, 'tt', 'ended')
+  for (let second = 1; second <= 9; second++) {
+    t.mock.timers.tick(1_000)
+    progress(owner, 5.4 + second)
+    assert.deepEqual(group.drops(peer), ['tt'])
+  }
+  group.completeDropForTarget(owner, 'tt', 'ended')
+  assert.deepEqual(group.drops(owner), ['tt', 'next'])
+  assert.deepEqual(group.drops(peer), ['tt', 'next'])
+  assert.ok(group.logs.some((entry) => entry.includes('écart de départ observé 9000 ms')))
+})
+
+test('a bogus terminal timestamp cannot truncate another TikTok player', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const { group, alice, bob } = syncPair()
+  group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'progress', currentTime: 15, duration: 15 })
+  group.completeDropForTarget(alice, 'tt', 'ended')
+  t.mock.timers.tick(14_000)
+  assert.deepEqual(group.drops(bob), ['tt'])
+  group.completeDropForTarget(bob, 'tt', 'ended')
+  assert.deepEqual(group.drops(bob), ['tt', 'next'])
+})
+
+test('catch-up allows the first frame and consecutive slides but always ends within 12s', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const { group, alice, bob } = syncPair()
+  t.mock.timers.tick(1_000)
+  group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'progress', currentTime: 1, duration: 1.2 })
+  group.completeDropForTarget(alice, 'tt', 'ended')
+  for (const position of [0, 4, 8]) {
+    t.mock.timers.tick(3_900)
+    group.reportTikTokStatus(bob, { dropId: 'tt', phase: 'progress', currentTime: position })
+    assert.deepEqual(group.drops(bob), ['tt'])
+  }
+  t.mock.timers.tick(300)
+  assert.deepEqual(group.drops(bob), ['tt', 'next'])
+})
+
+test('a silent TikTok player or duplicate progress cannot block the queue', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const { group, alice, bob } = syncPair()
+  for (let index = 0; index < 3; index++) {
+    group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'progress', currentTime: 1 })
+    t.mock.timers.tick(10_000)
+  }
+  assert.deepEqual(group.drops(bob), ['tt', 'next'])
+})
+
+test('the idle watchdog allows long TikTok playback as long as it is advancing', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const { group, alice, bob } = syncPair()
+  for (let second = 1; second <= 60; second++) {
+    t.mock.timers.tick(1_000)
+    group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'progress', currentTime: second })
+  }
+  assert.deepEqual(group.drops(bob), ['tt'])
+  group.completeDropForTarget(alice, 'tt', 'ended')
+  assert.deepEqual(group.drops(bob), ['tt', 'next'])
+})
+
+test('a legacy end signal never sets a cutoff for a progressing synchronized viewer', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const viewer = { id: 'alice', sync: true }
+  const legacy = { id: 'legacy' }
+  const group = createHarness([viewer, legacy])
+  group.enqueueDrop(createTikTok())
+  group.enqueueDrop(createDrop('next'))
+  group.reportTikTokStatus(viewer, { dropId: 'tt', phase: 'ready' })
+  group.completeDropForTarget(legacy, 'tt', 'ended')
+  for (let second = 1; second <= 15; second++) {
+    t.mock.timers.tick(1_000)
+    group.reportTikTokStatus(viewer, { dropId: 'tt', phase: 'progress', currentTime: second })
+  }
+  assert.deepEqual(group.drops(viewer), ['tt'])
+  group.completeDropForTarget(viewer, 'tt', 'ended')
+  assert.deepEqual(group.drops(legacy), ['tt', 'next'])
+})
+
+test('skipping, disconnecting, or replacing a preparing viewer releases only the remaining players', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  for (const action of ['skip', 'disconnect', 'replace']) {
+    const alice = { id: 'alice', userId: 'alice', sync: true }
+    const owner = { id: 'owner', userId: 'owner', sync: true }
+    const group = createHarness([alice, owner])
+    assert.equal(group.enqueueDrop(createTikTok({ targetUserId: 'alice' })), 1)
+    group.reportTikTokStatus(alice, { dropId: 'tt', phase: 'ready' })
+    if (action === 'skip') group.completeDropForTarget(owner, 'tt', 'skipped')
+    else if (action === 'disconnect') group.removeTarget(owner)
+    else group.replaceTarget(owner, { ...owner })
+    assert.equal(group.events.at(-1), 'start:alice:tt')
+    group.completeDropForTarget(alice, 'tt', 'ended')
+    assert.ok(!group.events.includes('start:owner:tt'))
+  }
+})
+
+test('stopping a preparing TikTok cancels both its barrier and stale start messages', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const owner = { id: 'owner', sync: true }
+  const group = createHarness([owner])
+  group.enqueueDrop(createTikTok())
+  group.enqueueDrop(createDrop('next'))
+  assert.equal(group.stopDropByOwner('tt', 'owner'), true)
+  group.reportTikTokStatus(owner, { dropId: 'tt', phase: 'ready' })
+  t.mock.timers.tick(40_000)
+  assert.deepEqual(group.events, ['drop:owner:tt', 'clear:owner', 'drop:owner:next'])
+})
+
+test('TikTok diagnostics are anonymous, bounded per attempt, and do not release or refresh players', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const viewer = { id: 'private-device', userId: 'private-id', sync: true }
+  const peer = { id: 'peer', sync: true }
+  const legacy = { id: 'legacy' }
+  const group = createHarness([peer, viewer, legacy])
+  const reports = () => group.logs.filter((line) => line.startsWith('[tiktok-diag]'))
+  const retry = {
+    dropId: 'tt', phase: 'failure', reason: 'player-error', attempt: 1, retrying: true, errorCode: 3001,
+  } as const
+  group.enqueueDrop(createTikTok())
+  group.enqueueDrop(createDrop('next'))
+  group.reportTikTokStatus(peer, { dropId: 'tt', phase: 'ready' })
+  group.reportTikTokStatus(viewer, { ...retry, dropId: 'stale' })
+  group.reportTikTokStatus(legacy, retry)
+  group.reportTikTokStatus({ id: 'unrelated' }, retry)
+  assert.deepEqual(reports(), [])
+  t.mock.timers.tick(250)
+  group.reportTikTokStatus(viewer, retry)
+  group.reportTikTokStatus(viewer, retry)
+  assert.deepEqual(group.drops(legacy), [])
+  assert.deepEqual(reports(), [
+    '[tiktok-diag] Drop tt, lecteur n°2, +250 ms : player-error (code 3001), tentative 1, nouvel essai.',
+  ])
+  group.reportTikTokStatus(viewer, { dropId: 'tt', phase: 'ready' })
+  group.completeDropForTarget(peer, 'tt', 'skipped')
+  group.reportTikTokStatus(peer, retry)
+  group.completeDropForTarget(legacy, 'tt', 'skipped')
+  t.mock.timers.tick(25_000)
+  const terminal = { ...retry, reason: 'stall-timeout', attempt: 2, retrying: false, errorCode: undefined } as const
+  group.reportTikTokStatus(viewer, terminal)
+  group.reportTikTokStatus(viewer, terminal)
+  assert.equal(reports().length, 2)
+  assert.equal(reports()[1],
+    '[tiktok-diag] Drop tt, lecteur n°2, +25250 ms : stall-timeout, tentative 2, échec définitif.')
+  assert.deepEqual(group.drops(viewer), ['tt'])
+  t.mock.timers.tick(5_000)
+  assert.deepEqual(group.drops(viewer), ['tt', 'next'])
 })

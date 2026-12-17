@@ -111,6 +111,7 @@ const createHarness = ({
   const runtime = new FakeRuntime()
   const statuses: ConnectionStatus[] = []
   const drops: Drop[] = []
+  const starts: string[] = []
   let disconnected = 0
   let authenticationRejected = 0
   let cleared = 0
@@ -124,6 +125,7 @@ const createHarness = ({
       clientInstanceId: '025d3399-a3a2-4f12-b543-2e1568da1e47',
       dropsEnabled: true,
       onDrop: (drop) => drops.push(drop),
+      onTikTokStart: (dropId) => starts.push(dropId),
       onClearDrop: () => {
         cleared += 1
       },
@@ -144,6 +146,7 @@ const createHarness = ({
     controller,
     statuses,
     drops,
+    starts,
     get disconnected() {
       return disconnected
     },
@@ -195,6 +198,54 @@ test('identifies every reconnect as the same installed client instance', () => {
     harness.runtime.socketOptions[1]?.headers?.['x-memedrop-client-instance-id'],
     '025d3399-a3a2-4f12-b543-2e1568da1e47',
   )
+})
+
+test('TikTok starts require a live connection and a distinct start signal', (context) => {
+  context.mock.method(console, 'log', () => undefined)
+  const { runtime, controller, drops, starts } = createHarness()
+  const socket = runtime.sockets[0]
+  assert.equal(runtime.socketOptions[0].headers?.['x-memedrop-tiktok-sync'], '1')
+  const start = { type: 'tiktok-start', dropId: 'video' }
+  const ready = { dropId: 'video', phase: 'ready' } as const
+  socket.open()
+  socket.receive(start)
+  assert.equal(controller.reportTikTokStatus(ready), false)
+  socket.receive({ type: 'hello' })
+  const drop = {
+    id: 'video', url: 'https://example.test', tiktokVideoId: '1234567890123456789', tiktokSync: true,
+  }
+  socket.receive({ type: 'active-drop', drop: { ...drop, tiktokStarted: true } })
+  assert.deepEqual(drops, [drop])
+  assert.equal(controller.reportTikTokStatus(ready), true)
+  socket.receive({ type: 'tiktok-start', dropId: 123 })
+  assert.deepEqual(starts, [])
+  socket.receive(start)
+  socket.remoteClose(1006)
+  socket.receive(start)
+  assert.deepEqual(starts, ['video'])
+  assert.equal(controller.reportTikTokStatus(ready), false)
+  assert.deepEqual(parseSentMessages(socket), [
+    { type: 'client-state', dropsEnabled: true },
+    { type: 'tiktok-status', ...ready },
+  ])
+})
+
+test('a TikTok failure report is sent separately from the completion reason', () => {
+  const { runtime, controller } = createHarness()
+  const socket = runtime.sockets[0]
+  socket.open()
+  socket.receive({ type: 'hello', capabilities: { dropCompletionReason: true } })
+  const failure = {
+    dropId: 'video', phase: 'failure', reason: 'player-error', errorCode: 2005,
+    attempt: 1, retrying: false,
+  } as const
+  assert.equal(controller.reportTikTokStatus(failure), true)
+  assert.equal(controller.completeDrop('video', 'error'), true)
+  assert.deepEqual(parseSentMessages(socket), [
+    { type: 'client-state', dropsEnabled: true },
+    { type: 'tiktok-status', ...failure },
+    { type: 'drop-completed', dropId: 'video', reason: 'error' },
+  ])
 })
 
 test('a stale heartbeat cannot terminate or reconnect a newer socket', () => {

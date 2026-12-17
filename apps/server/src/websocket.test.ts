@@ -592,6 +592,31 @@ test('a silent WebSocket player is cleared before everyone advances together', {
   }, () => '3.0.8', undefined, 100)
 })
 
+test('TikTok preparation is opt-in and legacy sockets receive their drop at group start', { timeout: 5000 }, async (context) => {
+  silenceExpectedLogs(context)
+  await withWebSocketServer(async ({ wsUrl, broadcastDrop }) => {
+    const sync = createClient(wsUrl, { ...validHeaders(), 'x-memedrop-tiktok-sync': '1' })
+    const legacy = createClient(wsUrl, validHeaders())
+    await Promise.all([sync, legacy].map((socket) => once(socket, 'open')))
+    await Promise.all([sync, legacy].map((socket) => sendClientStateAndWait(socket, true)))
+    const drop = { ...createDrop('tt'), contentType: 'video/tiktok', tiktokVideoId: '1234567890123456789' }
+    const prepare = waitForMessageType(sync, 'active-drop')
+    const legacyDrop = waitForMessageType(legacy, 'active-drop')
+    const start = waitForMessageType(sync, 'tiktok-start')
+    let legacyReceived = false
+    void legacyDrop.then(() => { legacyReceived = true })
+    assert.equal(broadcastDrop(drop), 2)
+    assert.deepEqual((await prepare).drop, { ...drop, tiktokSync: true })
+    const ready = JSON.stringify({ type: 'tiktok-status', phase: 'ready', dropId: drop.id })
+    legacy.send(ready)
+    await sendClientStateAndWait(legacy, true)
+    assert.equal(legacyReceived, false)
+    sync.send(ready)
+    assert.deepEqual(await start, { type: 'tiktok-start', dropId: drop.id })
+    assert.deepEqual((await legacyDrop).drop, drop)
+  })
+})
+
 test('a ready reconnect replaces only the same client instance', { timeout: 5000 }, async (context) => {
   silenceExpectedLogs(context)
   await withWebSocketServer(async ({ wsUrl, broadcastDrop, getConnectedUsers }) => {

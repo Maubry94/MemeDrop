@@ -10,6 +10,7 @@ export type MemeDropClient = {
   userAvatarUrl: string
   appVersion: string
   clientInstanceId: string
+  tiktokSync: boolean
   ready: boolean
   dropsEnabled: boolean
 }

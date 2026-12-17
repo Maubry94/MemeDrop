@@ -44,13 +44,11 @@ const normalizedDropSize = computed(() => Math.min(Math.max(props.size, 40), 130
 const isCurrentDropId = (dropId: string) =>
   props.hasDrop && props.activeDrop?.id === dropId
 
-const showTikTokError = (dropId: string, rateLimited: boolean) => {
+const showTikTokError = (dropId: string, message: string) => {
   if (!isCurrentDropId(dropId)) return
   clearNotice()
-  tiktokNotice.value = rateLimited
-    ? 'TikTok limite les lectures. Réessaie plus tard.'
-    : 'Ce TikTok est indisponible.'
-  noticeTimer = window.setTimeout(clearNotice, 3_000)
+  tiktokNotice.value = message
+  noticeTimer = window.setTimeout(clearNotice, 4_000)
 }
 
 const handleDropLoading = (dropId: string) => {

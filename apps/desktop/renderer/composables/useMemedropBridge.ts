@@ -37,6 +37,7 @@ type MemedropBridgeOptions = {
   setShortcutStatus: (status: ShortcutStatus[]) => void
   setServerConfig: (config: ServerConfig) => void
   receiveDrop: (drop: Drop, source?: DropSource, isPresented?: boolean) => void
+  startTikTok: (dropId: string) => void
   clearServerDrop: () => void
   clearTestDrop: (expectedDropId?: string) => void
   retryServerDropCompletion: (expectedDropId?: string) => void
@@ -58,6 +59,7 @@ export const useMemedropBridge = ({
   setShortcutStatus,
   setServerConfig,
   receiveDrop,
+  startTikTok,
   clearServerDrop,
   clearTestDrop,
   retryServerDropCompletion,
@@ -261,6 +263,7 @@ export const useMemedropBridge = ({
       }
 
       remember(overlayBridge.onDrop((drop) => dispatchEvent(() => receiveDrop(drop, 'server'))))
+      remember(overlayBridge.onTikTokStart((dropId) => dispatchEvent(() => startTikTok(dropId))))
       remember(overlayBridge.onTestDrop((drop) => dispatchEvent(() => receiveDrop(drop, 'test'))))
       remember(overlayBridge.onClearDrop(() => dispatchEvent(clearServerDrop)))
       remember(
