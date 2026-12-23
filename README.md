@@ -1,10 +1,10 @@
 # MemeDrop
 
-MemeDrop est une application Windows reliée à Discord pour envoyer et recevoir des images, sons et vidéos dans un overlay au-dessus des autres applications.
+MemeDrop est une application Windows reliée à Discord pour envoyer et recevoir des images, sons, vidéos et textes dans un overlay au-dessus des autres applications.
 
 ## Fonctionnalités
 
-- Drops d’images, de vidéos, de sons, de contenus YouTube (vidéos et clips) et TikTok (vidéos et diaporamas automatiques).
+- Drops d’images, de vidéos, de sons, de textes, de contenus YouTube (vidéos et clips) et TikTok (vidéos et diaporamas automatiques).
 - Envoi global, ciblé vers une personne ou uniquement à soi-même.
 - Légendes, envoi anonyme et renvoi d’un drop récent avec `/redrop`, qui conserve la cible d’origine par défaut.
 - Files d’attente et arrêt d’un drop en cours.
@@ -12,7 +12,7 @@ MemeDrop est une application Windows reliée à Discord pour envoyer et recevoir
 - Connexion Discord, utilisateurs connectés, raccourcis globaux et icône Windows.
 - Mises à jour directement depuis l’application.
 
-Les commandes Discord sont `/drop`, `/dropme`, `/dropyt`, `/droptt`, `/redrop`, `/dropstatus`, `/download` et `/help`.
+Les commandes Discord sont `/drop`, `/dropme`, `/dropyt`, `/droptt`, `/droptxt`, `/redrop`, `/dropstatus`, `/download` et `/help`.
 
 ## Organisation du dépôt
 

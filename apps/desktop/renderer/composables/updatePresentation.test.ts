@@ -53,6 +53,17 @@ test('uses user-facing copy while preparing a downloaded update', () => {
   assert.doesNotMatch(presentation.message, /signature|cryptograph/i)
 })
 
+test('shows a banner when a newer version is announced after an up-to-date check', () => {
+  const presentation = getAppUpdatePresentation(
+    createState({ status: 'not-available' }),
+    versionInfo,
+  )
+
+  assert.equal(presentation.title, 'Version 3.1.0 disponible')
+  assert.equal(presentation.action, 'check')
+  assert.equal(presentation.showBanner, true)
+})
+
 test('keeps an up-to-date result in preferences without a persistent banner', () => {
   const presentation = getAppUpdatePresentation(
     createState({ status: 'not-available' }),

@@ -393,19 +393,26 @@ test('absolute safety timeouts clear the whole stalled group and start the next 
     mediaSafetyTimeoutMs: 200,
   })
   harness.enqueueDrop(createDrop('image', 'image/png'))
+  harness.enqueueDrop(createDrop('text', 'text/plain', { url: '', fileName: null, caption: 'Coucou' }))
   harness.enqueueDrop(createDrop('video'))
   harness.enqueueDrop(createDrop('last'))
   t.mock.timers.tick(99)
   assert.deepEqual(harness.drops(alice), ['image'])
   t.mock.timers.tick(1)
   for (const target of [alice, bob]) {
-    assert.deepEqual(harness.drops(target), ['image', 'video'])
+    assert.deepEqual(harness.drops(target), ['image', 'text'])
   }
-  t.mock.timers.tick(199)
-  assert.deepEqual(harness.drops(bob), ['image', 'video'])
+  t.mock.timers.tick(99)
+  assert.deepEqual(harness.drops(bob), ['image', 'text'])
   t.mock.timers.tick(1)
   for (const target of [alice, bob]) {
-    assert.deepEqual(harness.drops(target), ['image', 'video', 'last'])
+    assert.deepEqual(harness.drops(target), ['image', 'text', 'video'])
+  }
+  t.mock.timers.tick(199)
+  assert.deepEqual(harness.drops(bob), ['image', 'text', 'video'])
+  t.mock.timers.tick(1)
+  for (const target of [alice, bob]) {
+    assert.deepEqual(harness.drops(target), ['image', 'text', 'video', 'last'])
   }
 })
 

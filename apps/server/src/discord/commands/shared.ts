@@ -134,6 +134,7 @@ export const createHelpButtonComponents = (
 export const getDropKindLabel = (drop: Drop) => {
   if (drop.contentType === 'video/youtube') return 'YouTube'
   if (drop.contentType === 'video/tiktok') return 'TikTok'
+  if (drop.contentType === 'text/plain') return 'Texte'
   if (drop.contentType?.startsWith('image/')) return 'Image'
   if (drop.contentType?.startsWith('video/')) return 'Vidéo'
   if (drop.contentType?.startsWith('audio/')) return 'Audio'

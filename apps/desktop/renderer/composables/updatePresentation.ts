@@ -109,6 +109,19 @@ export const getAppUpdatePresentation = (
         showBanner: true,
       }
     case 'not-available':
+      if (versionInfo.updateAvailable) {
+        return {
+          title: availableVersion ? `Version ${availableVersion} disponible` : 'Nouvelle version disponible',
+          message: 'Lance la recherche pour télécharger cette mise à jour.',
+          tone: 'info',
+          action: state.canCheck ? 'check' : null,
+          actionLabel: state.canCheck ? 'Rechercher la mise à jour' : null,
+          busy: false,
+          progress: null,
+          showBanner: true,
+        }
+      }
+
       return {
         title: 'MemeDrop est à jour',
         message: `Version installée : ${currentVersion}.`,

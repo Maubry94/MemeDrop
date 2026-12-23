@@ -22,7 +22,7 @@ const steps = [
 const features = [
   {
     title: 'Tous tes formats',
-    description: 'Images, vidéos, sons, liens YouTube et TikTok passent par le même overlay.',
+    description: 'Images, vidéos, sons, textes, liens YouTube et TikTok passent par le même overlay.',
     symbol: '◫',
   },
   {
@@ -48,7 +48,7 @@ const features = [
           <span class="gradient-text">sans casser le rythme.</span>
         </h1>
         <p class="mt-6 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg sm:leading-8">
-          MemeDrop affiche instantanément images, vidéos et sons envoyés depuis Discord sur l’overlay
+          MemeDrop affiche instantanément images, vidéos, sons et textes envoyés depuis Discord sur l’overlay
           des personnes connectées.
         </p>
         <div class="mt-8 flex flex-col gap-3 min-[380px]:flex-row min-[380px]:flex-wrap">

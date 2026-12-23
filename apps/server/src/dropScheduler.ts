@@ -141,7 +141,7 @@ export const createDropScheduler = <TTarget>({
 
   const getSafetyTimeoutMs = (drop: Drop) => {
     const contentType = drop.contentType?.toLowerCase() ?? ''
-    return contentType.startsWith('image/')
+    return contentType.startsWith('image/') || contentType === 'text/plain'
       ? imageSafetyTimeoutMs
       : mediaSafetyTimeoutMs
   }

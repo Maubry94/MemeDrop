@@ -42,7 +42,6 @@ let visuallyReadyGeneration: number | null = null
 let lastCurrentTime: number | null = null
 
 const normalizedDropVolume = computed(() => Math.min(Math.max(props.volume, 0), 100) / 100)
-const audioFileName = computed(() => props.drop.fileName?.trim() || 'Audio MemeDrop')
 
 const clearNativeMediaWatchdog = () => {
   nativeMediaWatchdogRevision += 1
@@ -344,24 +343,13 @@ onBeforeUnmount(() => {
 
   <template v-else>
     <div
-      class="mx-auto flex min-h-20 w-full min-w-0 items-center gap-3 rounded-xl border border-white/5 bg-slate-950/90 p-3 shadow-inner"
+      class="mx-auto flex size-9 items-center justify-center rounded-full border border-white/10 bg-slate-950/80 text-sky-200"
       :style="frameStyle"
+      aria-hidden="true"
     >
-      <span
-        class="flex size-11 shrink-0 items-end justify-center gap-1 rounded-full bg-sky-400/10 px-2.5 py-3 text-sky-200"
-        aria-hidden="true"
-      >
-        <span class="h-2 w-1 rounded-full bg-current opacity-60" />
-        <span class="h-4 w-1 rounded-full bg-current" />
-        <span class="h-3 w-1 rounded-full bg-current opacity-80" />
-        <span class="h-1.5 w-1 rounded-full bg-current opacity-50" />
-      </span>
-      <span class="min-w-0 flex-1">
-        <span class="block text-xs text-slate-400">Lecture audio</span>
-        <span class="mt-0.5 block truncate text-base font-semibold text-slate-100">
-          {{ audioFileName }}
-        </span>
-      </span>
+      <svg viewBox="0 0 24 24" class="size-5" fill="currentColor">
+        <path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.7c0-.5.34-.93.82-1.05l8-2A1.08 1.08 0 0 1 17.2 4.7v9.85A2.5 2.5 0 1 1 15.2 12V7.22L9 8.77v9.73Z" />
+      </svg>
     </div>
 
     <audio

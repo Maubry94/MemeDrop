@@ -5,6 +5,7 @@ import type { MediaKind } from '../../../shared/media'
 import type { Drop, DropCompletionReason } from '../../../shared/types'
 import DropAuthor from './DropAuthor.vue'
 import NativeMediaDrop from './NativeMediaDrop.vue'
+import TextDrop from './TextDrop.vue'
 import TikTokDrop from './TikTokDrop.vue'
 import YouTubeDrop from './YouTubeDrop.vue'
 import { getOverlayWrapperStyle } from './overlayLayout'
@@ -88,8 +89,8 @@ const portraitFrameWidth = computed(
   () => `min(max(${Math.round(405 * normalizedDropSize.value)}px, 216px), 33.75vh, calc(86vw - 1.5rem))`,
 )
 
-const audioFrameWidth = computed(
-  () => `min(max(${Math.round(520 * normalizedDropSize.value)}px, 280px), calc(86vw - 1.5rem))`,
+const textFrameWidth = computed(
+  () => `min(max(${Math.round(420 * normalizedDropSize.value)}px, 240px), calc(86vw - 1.5rem))`,
 )
 
 const dropCardStyle = computed<CSSProperties>(() => {
@@ -98,7 +99,15 @@ const dropCardStyle = computed<CSSProperties>(() => {
   }
 
   if (props.activeKind === 'audio') {
-    return { width: `calc(${audioFrameWidth.value} + 1.5rem)` }
+    return {
+      width: 'fit-content',
+      minWidth: 'min(240px, 90vw)',
+      maxWidth: '90vw',
+    }
+  }
+
+  if (props.activeKind === 'text') {
+    return { width: `calc(${textFrameWidth.value} + 1.5rem)` }
   }
 
   if (props.activeKind === 'youtube') {
@@ -121,7 +130,14 @@ const mediaFrameStyle = computed<CSSProperties>(() => {
 
   if (props.activeKind === 'audio') {
     return {
-      width: audioFrameWidth.value,
+      width: `${Math.round(36 * normalizedDropSize.value)}px`,
+      height: `${Math.round(36 * normalizedDropSize.value)}px`,
+    }
+  }
+
+  if (props.activeKind === 'text') {
+    return {
+      width: textFrameWidth.value,
       maxWidth: '100%',
     }
   }
@@ -173,6 +189,14 @@ const isNativeMediaKind = (
           @loading="handleDropLoading"
           @ready="handleDropReady"
         />
+        <TextDrop
+          v-else-if="activeKind === 'text'"
+          :drop="activeDrop"
+          :frame-style="mediaFrameStyle"
+          @advance="forwardAdvance"
+          @loading="handleDropLoading"
+          @ready="handleDropReady"
+        />
         <YouTubeDrop
           v-else-if="activeKind === 'youtube'"
           :drop="activeDrop"
@@ -195,10 +219,13 @@ const isNativeMediaKind = (
       </div>
 
       <div
-        v-if="activeDrop.caption || activeDrop.author"
+        v-if="(activeDrop.caption && activeKind !== 'text') || activeDrop.author"
         class="mt-3 w-0 min-w-full max-w-full space-y-2 px-1 pb-0.5"
       >
-        <p v-if="activeDrop.caption" class="drop-caption font-semibold leading-snug text-slate-100">
+        <p
+          v-if="activeDrop.caption && activeKind !== 'text'"
+          class="drop-caption font-semibold leading-snug text-slate-100"
+        >
           {{ activeDrop.caption }}
         </p>
         <DropAuthor

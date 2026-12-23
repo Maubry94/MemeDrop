@@ -1,8 +1,9 @@
 import type { Drop } from './types.js'
 
-export type MediaKind = 'none' | 'image' | 'video' | 'audio' | 'youtube' | 'tiktok' | 'file'
+export type MediaKind = 'none' | 'image' | 'video' | 'audio' | 'youtube' | 'tiktok' | 'text' | 'file'
 
 export const TIKTOK_FALLBACK_VOLUME = 20
+export const TEXT_DROP_CONTENT_TYPE = 'text/plain'
 
 export const getMediaKind = (drop: Drop | null): MediaKind => {
   if (!drop) {
@@ -12,6 +13,7 @@ export const getMediaKind = (drop: Drop | null): MediaKind => {
   const type = drop.contentType?.toLowerCase() ?? ''
   if (type === 'video/youtube' || drop.youtubeVideoId) return 'youtube'
   if (type === 'video/tiktok' || drop.tiktokVideoId) return 'tiktok'
+  if (type === TEXT_DROP_CONTENT_TYPE) return 'text'
   if (type.startsWith('image/')) return 'image'
   if (type.startsWith('video/')) return 'video'
   if (type.startsWith('audio/')) return 'audio'

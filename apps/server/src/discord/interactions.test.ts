@@ -65,7 +65,7 @@ const createFixture = (
         url: `https://cdn.discordapp.com/attachments/1552835617849614507/${attachmentId}/video.mp4`,
       }),
       getString: (name: string) => strings[name] ?? null,
-      getBoolean: () => false,
+      getBoolean: (name: string) => strings[name] === 'true',
     },
     isButton: () => false,
     isAutocomplete: () => false,
@@ -261,6 +261,26 @@ test('/redrop of a /dropme stays private, including after disconnection', async 
   await fixture.run('redrop', { drop })
   assert.equal(fixture.broadcastDrop.mock.callCount(), 2)
   assert.equal(fixture.latestReply()?.title, 'Cible indisponible')
+})
+
+test('/droptxt broadcasts the text with target and anonymity preserved for /redrop', async context => {
+  const fixture = createFixture(context)
+  fixture.users.push(connectedUser('alice', 'Alice'))
+  await fixture.run('droptxt', { texte: 'Derrière toi', cible: 'alice', anonyme: 'true' })
+  const sent = fixture.broadcastDrop.mock.calls[0]?.arguments[0]
+  assert.equal(sent?.contentType, 'text/plain')
+  assert.equal(sent?.caption, 'Derrière toi')
+  assert.equal(sent?.targetUserId, 'alice')
+  assert.equal(sent?.isAnonymous, true)
+  assert.equal(sent?.author, 'anonymement')
+  const [drop] = await fixture.recentDropIds()
+  assert.ok(drop)
+  await fixture.run('redrop', { drop })
+  const replay = fixture.broadcastDrop.mock.calls[1]?.arguments[0]
+  assert.equal(replay?.contentType, 'text/plain')
+  assert.equal(replay?.caption, 'Derrière toi')
+  assert.equal(replay?.targetUserId, 'alice')
+  assert.equal(replay?.isAnonymous, true)
 })
 
 test('/droptt and its global /redrop preserve the slideshow path and existing TikTok format', async context => {

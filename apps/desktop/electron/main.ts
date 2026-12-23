@@ -11,6 +11,10 @@ import { existsSync } from 'node:fs'
 import { config as loadEnv } from 'dotenv'
 import { createAppActions } from './core/appActions'
 import { createAppUpdater } from './core/appUpdater'
+import {
+  canStartUpdateCheck,
+  PERIODIC_UPDATE_CHECK_INTERVAL_MS,
+} from './core/updateCheckPolicy'
 import type { ControlWindowBounds } from './core/appConfig'
 import {
   createConfigStore,
@@ -326,6 +330,9 @@ const desktopClient = createDesktopClient({
   },
   onAppVersionInfo: (info) => {
     sendToWindows('app-version-info', info)
+    if (info.updateAvailable) {
+      requestUpdateCheck()
+    }
   },
   onIncomingDrop: clearCurrentTestDrop,
   onDrop: (drop) => {
@@ -361,6 +368,34 @@ const appUpdater = createAppUpdater({
     sendToWindows('app-update-state', state)
   },
 })
+let updateCheckTimer: ReturnType<typeof setInterval> | null = null
+
+const requestUpdateCheck = () => {
+  if (!canStartUpdateCheck(appUpdater.getState())) {
+    return
+  }
+
+  void appUpdater.checkForUpdates()
+}
+
+const startPeriodicUpdateChecks = () => {
+  if (updateCheckTimer) {
+    return
+  }
+
+  updateCheckTimer = setInterval(() => {
+    requestUpdateCheck()
+  }, PERIODIC_UPDATE_CHECK_INTERVAL_MS)
+}
+
+const stopPeriodicUpdateChecks = () => {
+  if (!updateCheckTimer) {
+    return
+  }
+
+  clearInterval(updateCheckTimer)
+  updateCheckTimer = null
+}
 
 const discordAuth = createDiscordAuth({
   getServerConfig,
@@ -735,6 +770,7 @@ if (hasInstanceLock) app.whenReady().then(async () => {
   shortcutManager.registerGlobalShortcuts()
   desktopClient.startOrRestart()
   void appUpdater.checkForUpdates()
+  startPeriodicUpdateChecks()
 })
 
 app.on('before-quit', () => {
@@ -748,4 +784,5 @@ app.on('will-quit', () => {
   rendererServer.close()
   shortcutManager.dispose()
   desktopClient.dispose()
+  stopPeriodicUpdateChecks()
 })
