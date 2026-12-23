@@ -89,10 +89,6 @@ const portraitFrameWidth = computed(
   () => `min(max(${Math.round(405 * normalizedDropSize.value)}px, 216px), 33.75vh, calc(86vw - 1.5rem))`,
 )
 
-const textFrameWidth = computed(
-  () => `min(max(${Math.round(420 * normalizedDropSize.value)}px, 240px), calc(86vw - 1.5rem))`,
-)
-
 const dropCardStyle = computed<CSSProperties>(() => {
   if (props.activeKind === 'tiktok') {
     return { width: `calc(${portraitFrameWidth.value} + 1.5rem)` }
@@ -106,11 +102,7 @@ const dropCardStyle = computed<CSSProperties>(() => {
     }
   }
 
-  if (props.activeKind === 'text') {
-    return { width: `calc(${textFrameWidth.value} + 1.5rem)` }
-  }
-
-  if (props.activeKind === 'youtube') {
+  if (props.activeKind === 'text' || props.activeKind === 'youtube') {
     return { width: `calc(${landscapeFrameWidth.value} + 1.5rem)` }
   }
 
@@ -137,8 +129,9 @@ const mediaFrameStyle = computed<CSSProperties>(() => {
 
   if (props.activeKind === 'text') {
     return {
-      width: textFrameWidth.value,
+      width: landscapeFrameWidth.value,
       maxWidth: '100%',
+      aspectRatio: '16 / 9',
     }
   }
 

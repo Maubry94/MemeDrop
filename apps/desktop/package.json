@@ -3,7 +3,7 @@
   "private": true,
   "description": "Application desktop MemeDrop pour recevoir et afficher les drops Discord.",
   "author": "Maubry94",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
